@@ -1,219 +1,115 @@
 /*
 * @author: potemk.in
 * @brief: Replaces "Max" → "MAX" in visible text (excluding "kMax").
-* @desc: Batch-aware feature. When the registry passes an ObserverBatch, only characterData nodes and text descendants of added nodes are processed. On enable or manual apply() without a batch, falls back to a full TreeWalker scan. Originals are tracked in a Map so disable() can restore them. Detached nodes are pruned periodically to avoid leaks. No local observer, no timers.
-*
-* NOTE: This feature requires the registry to pass the ObserverBatch to apply().
-*       See registry.ts — applyOnMutations(batch) should call feature.apply(batch).
+* @desc: Batch-aware. With batch — only characterData + text descendants of
+*       added nodes. Without — full TreeWalker scan. Originals tracked in Map
+*       so disable() restores them. Detached nodes pruned.
 */
 
 import { logger } from '../../core/logger';
 import { storage } from '../../core/storage';
 import { ObserverBatch } from '../../core/observer';
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
-const MAX_TEXT_LENGTH = 10000;
-const MAX_ORIGINALS = 5000;
-const PRUNE_THRESHOLD = 1000;
-
-const REPLACE_REGEX = /(?<!k)Max/g;
-
-// ============================================================
-// STATE
-// ============================================================
+const MAX_LEN = 10000;
+const MAX_ORIG = 5000;
+const PRUNE_AT = 1000;
+const RE = /(?<!k)Max/g;
 
 let isEnabled = false;
+const originals = new Map<Text, string>();
 
-/** Original text content for every node we've modified. */
-const originalTexts = new Map<Text, string>();
-
-// ============================================================
-// CORE TRANSFORM
-// ============================================================
-
-function shouldProcess(text: string): boolean {
-    return (
-        text.length > 0 &&
-        text.length <= MAX_TEXT_LENGTH &&
-        text.includes('Max') &&
-        !text.includes('kMax')
-    );
+function should(text: string): boolean {
+    return text.length > 0 && text.length <= MAX_LEN && text.includes('Max') && !text.includes('kMax');
 }
 
-function processTextNode(node: Text): boolean {
+function processNode(node: Text): boolean {
     const text = node.textContent || '';
-
-    // Already transformed — skip (content matches our output)
-    const prevOriginal = originalTexts.get(node);
-    if (prevOriginal !== undefined && text === prevOriginal.replace(REPLACE_REGEX, 'MAX')) {
+    const prev = originals.get(node);
+    if (prev !== undefined && text === prev.replace(RE, 'MAX')) return false;
+    if (!should(text)) {
+        if (prev !== undefined) originals.delete(node);
         return false;
     }
-
-    if (!shouldProcess(text)) {
-        if (prevOriginal !== undefined) originalTexts.delete(node);
-        return false;
-    }
-
-    originalTexts.set(node, text);
-    node.textContent = text.replace(REPLACE_REGEX, 'MAX');
+    originals.set(node, text);
+    node.textContent = text.replace(RE, 'MAX');
     return true;
 }
 
-function restoreNode(node: Text, original: string): boolean {
-    if (node.textContent !== original) {
-        node.textContent = original;
-        return true;
-    }
-    return false;
-}
-
-// ============================================================
-// BATCH PROCESSING
-// ============================================================
-
-/** Walk text descendants of an element and process each. */
-function processElementText(element: Element): number {
-    let count = 0;
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
-        acceptNode(node) {
-            const parent = node.parentElement;
-            if (!parent) return NodeFilter.FILTER_REJECT;
-            const tag = parent.tagName;
-            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') {
-                return NodeFilter.FILTER_REJECT;
-            }
-            return NodeFilter.FILTER_ACCEPT;
+function processElement(el: Element): number {
+    let c = 0;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+        acceptNode(n) {
+            const p = n.parentElement;
+            if (!p) return NodeFilter.FILTER_REJECT;
+            const tag = p.tagName;
+            return tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT'
+                ? NodeFilter.FILTER_REJECT
+                : NodeFilter.FILTER_ACCEPT;
         },
     });
-
-    let node: Text | null;
-    while ((node = walker.nextNode() as Text | null)) {
-        if (processTextNode(node)) count++;
-    }
-    return count;
+    let n: Text | null;
+    while ((n = w.nextNode() as Text | null)) if (processNode(n)) c++;
+    return c;
 }
 
 function processBatch(batch: ObserverBatch): void {
-    let processed = 0;
-
-    // 1. Direct text mutations
-    for (const node of batch.characterDataNodes) {
-        if (node.nodeType === Node.TEXT_NODE) {
-            if (processTextNode(node as Text)) processed++;
-        }
+    let c = 0;
+    for (const n of batch.characterDataNodes) {
+        if (n.nodeType === Node.TEXT_NODE && processNode(n as Text)) c++;
     }
-
-    // 2. Text inside newly added nodes
-    for (const node of batch.addedNodes) {
-        if (node.nodeType === Node.ELEMENT_NODE) {
-            processed += processElementText(node as Element);
-        } else if (node.nodeType === Node.TEXT_NODE) {
-            if (processTextNode(node as Text)) processed++;
-        }
+    for (const n of batch.addedNodes) {
+        if (n.nodeType === Node.ELEMENT_NODE) c += processElement(n as Element);
+        else if (n.nodeType === Node.TEXT_NODE && processNode(n as Text)) c++;
     }
-
-    if (processed > 0) {
-        logger.debug(`🔄 Replaced "Max" → "MAX" in ${processed} text node(s) [batch]`);
-    }
+    if (c > 0) logger.debug(`🔄 Replaced "Max" → "MAX" in ${c} text node(s) [batch]`);
 }
-
-// ============================================================
-// FULL SCAN
-// ============================================================
 
 function fullScan(): void {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-        acceptNode(node) {
-            const parent = node.parentElement;
-            if (!parent) return NodeFilter.FILTER_REJECT;
-            const tag = parent.tagName;
-            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') {
-                return NodeFilter.FILTER_REJECT;
-            }
-            return NodeFilter.FILTER_ACCEPT;
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode(n) {
+            const p = n.parentElement;
+            if (!p) return NodeFilter.FILTER_REJECT;
+            const tag = p.tagName;
+            return tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT'
+                ? NodeFilter.FILTER_REJECT
+                : NodeFilter.FILTER_ACCEPT;
         },
     });
-
-    let processed = 0;
-    let node: Text | null;
-    while ((node = walker.nextNode() as Text | null)) {
-        if (processTextNode(node)) processed++;
-    }
-
-    if (processed > 0) {
-        logger.debug(`🔄 Replaced "Max" → "MAX" in ${processed} text node(s) [full scan]`);
-    }
+    let c = 0;
+    let n: Text | null;
+    while ((n = w.nextNode() as Text | null)) if (processNode(n)) c++;
+    if (c > 0) logger.debug(`🔄 Replaced "Max" → "MAX" in ${c} text node(s) [full scan]`);
 }
-
-// ============================================================
-// RESTORE / PRUNE
-// ============================================================
 
 function restoreAll(): void {
-    if (originalTexts.size === 0) return;
-
-    let restored = 0;
-    for (const [node, original] of originalTexts) {
+    if (originals.size === 0) return;
+    let c = 0;
+    for (const [node, original] of originals) {
         if (!document.contains(node)) continue;
-        if (restoreNode(node, original)) restored++;
+        if (node.textContent !== original) { node.textContent = original; c++; }
     }
-    originalTexts.clear();
-
-    if (restored > 0) {
-        logger.debug(`🔄 Restored ${restored} text node(s)`);
-    }
+    originals.clear();
+    if (c > 0) logger.debug(`🔄 Restored ${c} text node(s)`);
 }
 
-/** Remove entries for nodes that are no longer in the DOM. */
-function pruneDetached(): void {
-    if (originalTexts.size < PRUNE_THRESHOLD) return;
-
-    let pruned = 0;
-    for (const [node] of originalTexts) {
-        if (!document.contains(node)) {
-            originalTexts.delete(node);
-            pruned++;
-        }
-    }
-
-    // Hard cap
-    if (originalTexts.size > MAX_ORIGINALS) {
-        const excess = originalTexts.size - MAX_ORIGINALS;
+function prune(): void {
+    if (originals.size < PRUNE_AT) return;
+    let c = 0;
+    for (const [node] of originals) if (!document.contains(node)) { originals.delete(node); c++; }
+    if (originals.size > MAX_ORIG) {
         let i = 0;
-        for (const key of originalTexts.keys()) {
-            if (i++ >= excess) break;
-            originalTexts.delete(key);
+        for (const k of originals.keys()) {
+            if (i++ >= originals.size - MAX_ORIG) break;
+            originals.delete(k);
         }
     }
-
-    if (pruned > 0) {
-        logger.debug(`🧹 Pruned ${pruned} detached text nodes`);
-    }
+    if (c > 0) logger.debug(`🧹 Pruned ${c} detached text nodes`);
 }
 
-// ============================================================
-// PUBLIC API
-// ============================================================
-
-/**
- * If a batch is provided, only process changed/added nodes.
- * Otherwise, fall back to a full scan (used on enable / applyFeature).
- */
 export function apply(batch?: ObserverBatch): void {
-    if (!storage.getBoolean('replaceMax')) {
-        restoreAll();
-        return;
-    }
-
-    if (batch) {
-        processBatch(batch);
-        pruneDetached();
-    } else {
-        fullScan();
-    }
+    if (!storage.getBoolean('replaceMax')) { restoreAll(); return; }
+    if (batch) { processBatch(batch); prune(); }
+    else fullScan();
 }
 
 export function enable(): void {
@@ -231,19 +127,14 @@ export function disable(): void {
 }
 
 export function toggle(): boolean {
-    const newState = !storage.getBoolean('replaceMax');
-    storage.setBoolean('replaceMax', newState);
-    if (newState) enable();
-    else disable();
-    return newState;
+    const next = !storage.getBoolean('replaceMax');
+    storage.setBoolean('replaceMax', next);
+    next ? enable() : disable();
+    return next;
 }
 
-export function isFeatureEnabled(): boolean {
-    return isEnabled;
-}
+export function isFeatureEnabled(): boolean { return isEnabled; }
 
 if (typeof window !== 'undefined') {
-    window.addEventListener('beforeunload', () => {
-        originalTexts.clear();
-    });
+    window.addEventListener('beforeunload', () => originals.clear());
 }

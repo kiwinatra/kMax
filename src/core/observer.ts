@@ -1,17 +1,13 @@
 /*
 * @author: potemk.in
-* @brief: Centralized DOM mutation observer with rAF batching, idle management, and selective node processing.
-* @desc: A single global MutationObserver that dispatches batched callbacks once per animation frame. Callbacks receive the list of added nodes so features can process only what changed instead of re-scanning the whole document. Supports pause/resume, idle timeout, and a self-update guard to ignore mutations produced by the mod itself.
+* @brief: Centralized DOM mutation observer with rAF batching.
+* @desc: Single global MutationObserver dispatching batched callbacks once per frame.
 */
 
 export interface ObserverBatch {
-    /** Nodes newly added anywhere in the tree this frame. */
     addedNodes: Node[];
-    /** Text nodes whose content changed this frame. */
     characterDataNodes: Node[];
-    /** Elements whose tracked attributes changed this frame. */
     attributeNodes: Element[];
-    /** Raw records for advanced use cases. */
     records: MutationRecord[];
 }
 
@@ -19,282 +15,145 @@ export type ObserverCallback = (batch: ObserverBatch) => void;
 
 interface Subscriber {
     id: number;
-    callback: ObserverCallback;
-    /** Optional: only call this subscriber when one of these selectors matches an added node. */
-    filterSelectors?: string[];
+    cb: ObserverCallback;
+    filter?: string[];
 }
 
-// ============================================================
-// STATE
-// ============================================================
-
 let observer: MutationObserver | null = null;
-let subscribers: Subscriber[] = [];
+let subs: Subscriber[] = [];
 let nextId = 1;
-let isObserving = false;
 let rafId: number | null = null;
 let idleTimer: number | null = null;
-let isUpdating = false;
+let updating = false;
 
-/** Accumulates nodes between frames. */
-let pendingAdded: Node[] = [];
-let pendingCharacterData: Node[] = [];
-let pendingAttributes: Element[] = [];
-let pendingRecords: MutationRecord[] = [];
-let pendingDirty = false;
+let pAdded: Node[] = [];
+let pChar: Node[] = [];
+let pAttr: Element[] = [];
+let pRec: MutationRecord[] = [];
+let pDirty = false;
 
-const IDLE_TIMEOUT = 10000; // pause observer if no DOM changes for 10s
-const MAX_BATCH_NODES = 2000; // hard cap to avoid runaway memory in pathological cases
+const IDLE_TIMEOUT = 10000;
+const MAX = 2000;
 
-const OBSERVER_OPTIONS: MutationObserverInit = {
-    childList: true,
-    subtree: true,
-    characterData: true,
-    attributes: true,
-    attributeFilter: ['class', 'style', 'src', 'data-*'],
+const OPTIONS: MutationObserverInit = {
+    childList: true, subtree: true, characterData: true,
+    attributes: true, attributeFilter: ['class', 'style', 'src'],
 };
 
-// ============================================================
-// SUBSCRIPTION
-// ============================================================
-
-/**
- * Register a callback to be invoked on every batched DOM change.
- * Returns an unsubscribe function.
- */
-export function watchDOM(callback: ObserverCallback, filterSelectors?: string[]): () => void {
-    const sub: Subscriber = { id: nextId++, callback, filterSelectors };
-    subscribers.push(sub);
-    resumeObserver();
-    resetIdleTimer();
-
+export function watchDOM(cb: ObserverCallback, filterSelectors?: string[]): () => void {
+    const sub: Subscriber = { id: nextId++, cb, filter: filterSelectors };
+    subs.push(sub);
+    start();
+    resetIdle();
     return () => {
-        subscribers = subscribers.filter(s => s.id !== sub.id);
-        if (subscribers.length === 0) {
-            stopObserver();
-        }
+        subs = subs.filter(s => s.id !== sub.id);
+        if (subs.length === 0) stop();
     };
 }
 
-/**
- * Remove one or all subscribers.
- */
-export function unwatchDOM(callback?: ObserverCallback): void {
-    if (callback) {
-        subscribers = subscribers.filter(s => s.callback !== callback);
-    } else {
-        subscribers = [];
-    }
-    if (subscribers.length === 0) {
-        stopObserver();
-    }
+export function unwatchDOM(cb?: ObserverCallback): void {
+    subs = cb ? subs.filter(s => s.cb !== cb) : [];
+    if (subs.length === 0) stop();
 }
 
-// ============================================================
-// OBSERVER LIFECYCLE
-// ============================================================
-
-function startObserver(): void {
-    if (observer || isObserving) return;
+function start(): void {
+    if (observer) return;
     try {
-        observer = new MutationObserver(onMutations);
-        observer.observe(document.body, OBSERVER_OPTIONS);
-        isObserving = true;
-    } catch (error) {
-        console.error('[KMOD] Failed to start observer:', error);
+        observer = new MutationObserver(onMut);
+        observer.observe(document.body, OPTIONS);
+    } catch (e) {
+        console.error('[KMOD] Observer start failed:', e);
         observer = null;
-        isObserving = false;
     }
 }
 
-function stopObserver(): void {
-    if (!observer) return;
-    try {
-        observer.disconnect();
-    } catch {}
-    observer = null;
-    isObserving = false;
-    pendingAdded = [];
-    pendingCharacterData = [];
-    pendingAttributes = [];
-    pendingRecords = [];
-    pendingDirty = false;
-    if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-    }
-    if (idleTimer) {
-        clearTimeout(idleTimer);
-        idleTimer = null;
-    }
+function stop(): void {
+    if (observer) { try { observer.disconnect(); } catch {} observer = null; }
+    pAdded = []; pChar = []; pAttr = []; pRec = []; pDirty = false;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
 }
 
-function resumeObserver(): void {
-    startObserver();
-}
-
-function pauseObserver(): void {
-    if (!observer || !isObserving) return;
-    try {
-        observer.disconnect();
-    } catch {}
-    isObserving = false;
-}
-
-function resetIdleTimer(): void {
-    if (idleTimer) {
-        clearTimeout(idleTimer);
-        idleTimer = null;
-    }
+function resetIdle(): void {
+    if (idleTimer) clearTimeout(idleTimer);
     idleTimer = window.setTimeout(() => {
         idleTimer = null;
-        // Pause only if tab is hidden or no subscribers
-        if (subscribers.length === 0 || document.visibilityState === 'hidden') {
-            pauseObserver();
+        if ((subs.length === 0 || document.visibilityState === 'hidden') && observer) {
+            try { observer.disconnect(); } catch {}
         }
     }, IDLE_TIMEOUT);
 }
 
-// ============================================================
-// MUTATION HANDLING
-// ============================================================
-
-function onMutations(records: MutationRecord[]): void {
-    // Ignore mutations we caused ourselves (avoid feedback loops)
-    if (isUpdating) return;
-
-    resetIdleTimer();
-
-    for (const rec of records) {
-        if (rec.type === 'childList') {
-            for (const n of rec.addedNodes) {
-                if (pendingAdded.length < MAX_BATCH_NODES) {
-                    pendingAdded.push(n);
-                }
-            }
-        } else if (rec.type === 'characterData' && rec.target) {
-            if (pendingCharacterData.length < MAX_BATCH_NODES) {
-                pendingCharacterData.push(rec.target);
-            }
-        } else if (rec.type === 'attributes' && rec.target instanceof Element) {
-            if (pendingAttributes.length < MAX_BATCH_NODES) {
-                pendingAttributes.push(rec.target);
-            }
+function onMut(records: MutationRecord[]): void {
+    if (updating) return;
+    resetIdle();
+    for (const r of records) {
+        if (r.type === 'childList') {
+            for (const n of r.addedNodes) if (pAdded.length < MAX) pAdded.push(n);
+        } else if (r.type === 'characterData' && r.target) {
+            if (pChar.length < MAX) pChar.push(r.target);
+        } else if (r.type === 'attributes' && r.target instanceof Element) {
+            if (pAttr.length < MAX) pAttr.push(r.target);
         }
-        pendingRecords.push(rec);
+        pRec.push(r);
     }
-
-    pendingDirty = true;
-
-    if (!rafId) {
-        rafId = requestAnimationFrame(flush);
-    }
+    pDirty = true;
+    if (!rafId) rafId = requestAnimationFrame(flush);
 }
 
 function flush(): void {
     rafId = null;
-    if (!pendingDirty) return;
-
+    if (!pDirty) return;
     const batch: ObserverBatch = {
-        addedNodes: pendingAdded,
-        characterDataNodes: pendingCharacterData,
-        attributeNodes: pendingAttributes,
-        records: pendingRecords,
+        addedNodes: pAdded, characterDataNodes: pChar,
+        attributeNodes: pAttr, records: pRec,
     };
-
-    // Reset buffers before dispatch so callbacks that trigger mutations
-    // during the call don't pollute this batch.
-    pendingAdded = [];
-    pendingCharacterData = [];
-    pendingAttributes = [];
-    pendingRecords = [];
-    pendingDirty = false;
-
-    // Snapshot subscribers in case one unsubscribes during iteration.
-    const snapshot = subscribers.slice();
-    for (const sub of snapshot) {
+    pAdded = []; pChar = []; pAttr = []; pRec = []; pDirty = false;
+    const snap = subs.slice();
+    for (const s of snap) {
         try {
-            if (sub.filterSelectors && sub.filterSelectors.length > 0) {
-                if (!matchesAny(batch.addedNodes, sub.filterSelectors)) {
-                    continue;
-                }
-            }
-            sub.callback(batch);
-        } catch (error) {
-            console.error('[KMOD] Observer callback error:', error);
-        }
+            if (s.filter && s.filter.length > 0 && !matchesAny(batch.addedNodes, s.filter)) continue;
+            s.cb(batch);
+        } catch (e) { console.error('[KMOD] Observer cb error:', e); }
     }
 }
 
-/** Returns true if any added node (or descendant) matches one of the selectors. */
-function matchesAny(nodes: Node[], selectors: string[]): boolean {
-    for (const node of nodes) {
-        if (!(node instanceof Element)) {
-            if (node.parentElement) {
-                for (const sel of selectors) {
-                    try {
-                        if (node.parentElement.matches(sel)) return true;
-                    } catch {}
-                }
+function matchesAny(nodes: Node[], sels: string[]): boolean {
+    for (const n of nodes) {
+        if (!(n instanceof Element)) {
+            if (n.parentElement) for (const s of sels) {
+                try { if (n.parentElement.matches(s)) return true; } catch {}
             }
             continue;
         }
-        for (const sel of selectors) {
-            try {
-                if (node.matches(sel) || node.querySelector(sel)) return true;
-            } catch {}
+        for (const s of sels) {
+            try { if (n.matches(s) || n.querySelector(s)) return true; } catch {}
         }
     }
     return false;
 }
 
-// ============================================================
-// SELF-UPDATE GUARD
-// ============================================================
-
-export function startUpdating(): void {
-    isUpdating = true;
-}
-
-export function endUpdating(): void {
-    isUpdating = false;
-}
+export function startUpdating(): void { updating = true; }
+export function endUpdating(): void { updating = false; }
 
 export function withUpdating<T>(fn: () => T): T {
-    startUpdating();
-    try {
-        return fn();
-    } finally {
-        endUpdating();
-    }
+    updating = true;
+    try { return fn(); } finally { updating = false; }
 }
 
-// ============================================================
-// INTROSPECTION
-// ============================================================
-
-export function isObserverActive(): boolean {
-    return isObserving && observer !== null;
-}
-
-export function getObserverCallbackCount(): number {
-    return subscribers.length;
-}
+export function isObserverActive(): boolean { return observer !== null; }
+export function getObserverCallbackCount(): number { return subs.length; }
 
 export function clearObservers(): void {
-    subscribers = [];
-    stopObserver();
+    subs = [];
+    stop();
 }
-
-// ============================================================
-// VISIBILITY INTEGRATION
-// ============================================================
 
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && subscribers.length > 0) {
-            resumeObserver();
-            resetIdleTimer();
+        if (document.visibilityState === 'visible' && subs.length > 0) {
+            start();
+            resetIdle();
         }
     });
 }

@@ -1,17 +1,14 @@
 /*
- * @author: potemk.in
- * @brief: English locale dictionary.
- * @desc: Fully typed against Locale. Contains every key used by the UI.
- */
+* @author: potemk.in
+* @brief: English locale dictionary.
+*/
 
 import type { Locale } from '../types';
 
 export const en: Locale = {
-    // ===== HEADERS =====
     settingsTitle: 'kMax Mod Settings',
     settingsSubtitle: 'Manage additional features',
 
-    // ===== SECTIONS =====
     sectionGeneral: 'General',
     sectionSecurity: 'Security',
     sectionAppearance: 'Appearance',
@@ -21,7 +18,6 @@ export const en: Locale = {
     sectionAbout: 'About',
     sectionChats: 'Chats',
 
-    // ===== SECTION DESCRIPTIONS =====
     sectionGeneralDesc: 'Interface and display settings',
     sectionSecurityDesc: 'Privacy and confidentiality protection',
     sectionAppearanceDesc: 'Visual style customization',
@@ -31,76 +27,59 @@ export const en: Locale = {
     sectionAboutDesc: 'Version and developer information',
     sectionChatsDesc: 'Manage chat tags and templates',
 
-    // ===== GENERAL =====
     hideStoriesLabel: 'Hide stories',
     hideStoriesDesc: 'Hides the stories block in the message feed',
-
     hideSferumLabel: 'Hide Sferum button',
     hideSferumDesc: 'Removes the "Sign in to Sferum" button from the interface',
 
-    // ===== SECURITY =====
     blockAnalyticsLabel: 'Block analytics',
     blockAnalyticsDesc: 'Spoofs tracker identifiers to protect your privacy',
-
     hidePhoneLabel: 'Hide phone number',
     hidePhoneDesc: 'Hides your phone number in your profile',
 
-    // ===== APPEARANCE =====
     showCrownLabel: 'Crown for beta testers',
     showCrownDesc: 'Highlights beta testers’ names in gold and adds a 👑 icon',
-
     replaceTitleLabel: 'kMax in title',
     replaceTitleDesc: 'Adds the prefix "kMax | " to the page title',
 
     fontFamilyLabel: 'Font',
     fontFamilyDesc: 'Choose a font for the entire site',
 
-    // ===== MEDIA =====
     showMetadataLabel: 'Photo metadata',
     showMetadataDesc: 'Adds a button with information about photo size, format, and upload date',
 
-    // ===== OTHER =====
     replaceMaxLabel: 'Replace Max → MAX',
     replaceMaxDesc: 'Replaces all occurrences of "Max" with "MAX" in page text',
-
     logViewLabel: '📡 Full logging',
     logViewDesc: 'Shows all logs, events, requests, and errors in real time',
 
-    // ===== CHATS =====
     chatTagsLabel: 'Chat tags',
     chatTagsDesc: 'Add colored tags to chats for convenient organization',
-
     templatesLabel: 'Reply templates',
     templatesDesc: 'Quick replies via /command in the input field',
 
-    // ===== LANGUAGE =====
     languageLabel: 'Interface language',
     languageRu: 'Russian',
     languageEn: 'English',
 
-    // ===== ABOUT =====
     aboutName: 'kMax Mod',
     aboutVersion: 'Version',
     aboutAuthor: 'Author',
     aboutDescription: 'A mod for max.ru with additional features for convenience and personalization.',
 
-    // ===== BUTTONS =====
     saveButton: 'Save',
     resetButton: 'Reset all',
     resetConfirm: 'Are you sure you want to reset all settings?',
     closeButton: 'Close',
 
-    // ===== STATUSES =====
     statusActive: 'Active',
     statusEnabled: 'Enabled',
     statusDisabled: 'Disabled',
 
-    // ===== UI =====
     toggleOn: 'On',
     toggleOff: 'Off',
     backToSettings: '← Back to settings',
 
-    // ===== FONT LABELS (SYSTEM) =====
     fontFamilySystemUI: 'System UI',
     fontFamilyArial: 'Arial',
     fontFamilyArialBlack: 'Arial Black',
@@ -123,7 +102,6 @@ export const en: Locale = {
     fontFamilyCopperplate: 'Copperplate',
     fontFamilyBaskerville: 'Baskerville',
 
-    // ===== FONT LABELS (GOOGLE) =====
     fontFamilyInter: 'Inter',
     fontFamilyRoboto: 'Roboto',
     fontFamilyOpenSans: 'Open Sans',
@@ -146,7 +124,6 @@ export const en: Locale = {
     fontFamilyCaveat: 'Caveat',
     fontFamilyMarckScript: 'Marck Script',
 
-    // ===== UPDATES =====
     checkUpdatesButton: 'Check for updates',
     checkUpdatesChecking: 'Checking...',
     checkUpdatesUpToDate: 'You have the latest version installed',

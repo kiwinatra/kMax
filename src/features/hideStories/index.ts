@@ -1,77 +1,32 @@
 /*
 * @author: potemk.in
 * @brief: Hides the stories block in the feed.
-* @desc: Pure apply-based feature. Registry triggers apply() when `.storiesStack` nodes appear in the DOM batch. Idempotent — toggling display is a no-op if state already matches storage flag. No local observer, no timers, no element cache.
+* @desc: Pure apply-based feature. Idempotent — no-op if state already matches.
 */
 
 import { logger } from '../../core/logger';
 import { storage } from '../../core/storage';
 import { qsa } from '../../core/dom';
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
-const STORIES_SELECTOR = '.storiesStack.svelte-1rr6jx2';
-const FALLBACK_SELECTOR = '.storiesStack';
-
-// ============================================================
-// STATE
-// ============================================================
-
+const SEL = '.storiesStack.svelte-1rr6jx2, .storiesStack';
 let isEnabled = false;
 
-// ============================================================
-// DOM PROCESSING
-// ============================================================
-
-function getStoriesElements(): HTMLElement[] {
-    let elements = qsa<HTMLElement>(STORIES_SELECTOR);
-    if (elements.length === 0) {
-        elements = qsa<HTMLElement>(FALLBACK_SELECTOR);
-    }
-    return elements;
-}
+function getEls(): HTMLElement[] { return qsa<HTMLElement>(SEL); }
 
 function hideAll(): void {
-    const elements = getStoriesElements();
-    let count = 0;
-    for (const el of elements) {
-        if (el.style.display !== 'none') {
-            el.style.display = 'none';
-            count++;
-        }
-    }
-    if (count > 0) {
-        logger.debug(`📚 Hidden ${count} stories`);
-    }
+    let c = 0;
+    for (const el of getEls()) if (el.style.display !== 'none') { el.style.display = 'none'; c++; }
+    if (c > 0) logger.debug(`📚 Hidden ${c} stories`);
 }
 
 function showAll(): void {
-    const elements = getStoriesElements();
-    let count = 0;
-    for (const el of elements) {
-        if (el.style.display === 'none') {
-            el.style.display = '';
-            count++;
-        }
-    }
-    if (count > 0) {
-        logger.debug(`📚 Shown ${count} stories`);
-    }
+    let c = 0;
+    for (const el of getEls()) if (el.style.display === 'none') { el.style.display = ''; c++; }
+    if (c > 0) logger.debug(`📚 Shown ${c} stories`);
 }
 
-// ============================================================
-// PUBLIC API
-// ============================================================
-
-/** Idempotent — syncs display state with current storage flag. */
 export function apply(): void {
-    if (storage.getBoolean('hideStories')) {
-        hideAll();
-    } else {
-        showAll();
-    }
+    storage.getBoolean('hideStories') ? hideAll() : showAll();
 }
 
 export function enable(): void {
@@ -89,13 +44,10 @@ export function disable(): void {
 }
 
 export function toggle(): boolean {
-    const newState = !storage.getBoolean('hideStories');
-    storage.setBoolean('hideStories', newState);
-    if (newState) enable();
-    else disable();
-    return newState;
+    const next = !storage.getBoolean('hideStories');
+    storage.setBoolean('hideStories', next);
+    next ? enable() : disable();
+    return next;
 }
 
-export function isFeatureEnabled(): boolean {
-    return isEnabled;
-}
+export function isFeatureEnabled(): boolean { return isEnabled; }

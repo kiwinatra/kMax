@@ -1,47 +1,22 @@
 /*
 * @author: potemk.in
 * @brief: DOM utilities — selection, creation, waiting, class/style helpers.
-* @desc: All functions are safe (never throw), typed, and cheap. waitForElement
-*       now uses a single MutationObserver + optional timeout — no setInterval
-*       double-work. Batch style updates stay (deferred to next tick) for cases
-*       where many elements need restyling without layout thrash.
+* @desc: All functions safe (never throw), typed, cheap.
 */
 
-// ============================================================
-// SELECTION
-// ============================================================
-
-export function qs<T extends Element = Element>(
-    selector: string,
-    context: ParentNode = document
-): T | null {
-    try {
-        return context.querySelector<T>(selector);
-    } catch {
-        return null;
-    }
+export function qs<T extends Element = Element>(sel: string, ctx: ParentNode = document): T | null {
+    try { return ctx.querySelector<T>(sel); } catch { return null; }
 }
 
-export function qsa<T extends Element = Element>(
-    selector: string,
-    context: ParentNode = document
-): T[] {
-    try {
-        return Array.from(context.querySelectorAll<T>(selector));
-    } catch {
-        return [];
-    }
+export function qsa<T extends Element = Element>(sel: string, ctx: ParentNode = document): T[] {
+    try { return Array.from(ctx.querySelectorAll<T>(sel)); } catch { return []; }
 }
 
-export function exists(selector: string, context: ParentNode = document): boolean {
-    return qs(selector, context) !== null;
+export function exists(sel: string, ctx: ParentNode = document): boolean {
+    return qs(sel, ctx) !== null;
 }
 
-// ============================================================
-// CREATION
-// ============================================================
-
-export interface ElementOptions<K extends keyof HTMLElementTagNameMap = keyof HTMLElementTagNameMap> {
+export interface ElementOptions {
     className?: string;
     id?: string;
     text?: string;
@@ -54,44 +29,22 @@ export interface ElementOptions<K extends keyof HTMLElementTagNameMap = keyof HT
 
 export function createElement<K extends keyof HTMLElementTagNameMap>(
     tag: K,
-    options: ElementOptions<K> = {}
+    o: ElementOptions = {}
 ): HTMLElementTagNameMap[K] {
     const el = document.createElement(tag);
-
-    if (options.className) el.className = options.className;
-    if (options.id) el.id = options.id;
-    if (options.text) el.textContent = options.text;
-    if (options.html) el.innerHTML = options.html;
-
-    if (options.attrs) {
-        for (const [key, value] of Object.entries(options.attrs)) {
-            el.setAttribute(key, value);
-        }
-    }
-
-    if (options.styles) {
-        Object.assign(el.style, options.styles);
-    }
-
-    if (options.dataset) {
-        for (const [key, value] of Object.entries(options.dataset)) {
-            el.dataset[key] = value;
-        }
-    }
-
-    if (options.events) {
-        for (const [event, handler] of Object.entries(options.events)) {
-            el.addEventListener(event, handler);
-        }
-    }
-
+    if (o.className) el.className = o.className;
+    if (o.id) el.id = o.id;
+    if (o.text) el.textContent = o.text;
+    if (o.html) el.innerHTML = o.html;
+    if (o.attrs) for (const k in o.attrs) el.setAttribute(k, o.attrs[k]);
+    if (o.styles) Object.assign(el.style, o.styles);
+    if (o.dataset) for (const k in o.dataset) el.dataset[k] = o.dataset[k];
+    if (o.events) for (const k in o.events) el.addEventListener(k, o.events[k]);
     return el;
 }
 
 export function createSimpleElement<K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    text?: string,
-    className?: string
+    tag: K, text?: string, className?: string
 ): HTMLElementTagNameMap[K] {
     return createElement(tag, { text, className });
 }
@@ -100,336 +53,167 @@ export function cloneElement<T extends Element>(el: T, deep: boolean = true): T 
     return el.cloneNode(deep) as T;
 }
 
-// ============================================================
-// BULK OPERATIONS
-// ============================================================
-
-export function removeElements(selector: string, context: ParentNode = document): number {
-    const elements = qsa(selector, context);
-    for (const el of elements) el.remove();
-    return elements.length;
+export function removeElements(sel: string, ctx: ParentNode = document): number {
+    const els = qsa(sel, ctx);
+    for (const el of els) el.remove();
+    return els.length;
 }
 
-export function hideElements(selector: string, context: ParentNode = document): number {
-    const elements = qsa<HTMLElement>(selector, context);
-    let count = 0;
-    for (const el of elements) {
-        if (el.style.display !== 'none') {
-            el.style.display = 'none';
-            count++;
-        }
-    }
-    return count;
+export function hideElements(sel: string, ctx: ParentNode = document): number {
+    const els = qsa<HTMLElement>(sel, ctx);
+    let c = 0;
+    for (const el of els) if (el.style.display !== 'none') { el.style.display = 'none'; c++; }
+    return c;
 }
 
-export function showElements(selector: string, context: ParentNode = document): number {
-    const elements = qsa<HTMLElement>(selector, context);
-    let count = 0;
-    for (const el of elements) {
-        if (el.style.display === 'none') {
-            el.style.display = '';
-            count++;
-        }
-    }
-    return count;
+export function showElements(sel: string, ctx: ParentNode = document): number {
+    const els = qsa<HTMLElement>(sel, ctx);
+    let c = 0;
+    for (const el of els) if (el.style.display === 'none') { el.style.display = ''; c++; }
+    return c;
 }
 
-export function toggleElements(selector: string, context: ParentNode = document): number {
-    const elements = qsa<HTMLElement>(selector, context);
-    for (const el of elements) {
-        el.style.display = el.style.display === 'none' ? '' : 'none';
-    }
-    return elements.length;
+export function toggleElements(sel: string, ctx: ParentNode = document): number {
+    const els = qsa<HTMLElement>(sel, ctx);
+    for (const el of els) el.style.display = el.style.display === 'none' ? '' : 'none';
+    return els.length;
 }
-
-// ============================================================
-// WAITING
-// ============================================================
 
 export interface WaitOptions {
     timeout?: number;
     throwOnTimeout?: boolean;
 }
 
-/**
- * Wait for a selector to appear. Uses a single MutationObserver + timeout.
- * Returns the first match, or null if throwOnTimeout is false and timeout hits.
- */
-export function waitForElement<T extends Element = Element>(
-    selector: string,
-    options: WaitOptions = {}
-): Promise<T> {
-    const { timeout = 10000, throwOnTimeout = true } = options;
-
-    return new Promise((resolve, reject) => {
-        // Fast path: already there
-        const existing = qs<T>(selector);
-        if (existing) {
-            resolve(existing);
-            return;
-        }
-
+export function waitForElement<T extends Element = Element>(sel: string, o: WaitOptions = {}): Promise<T> {
+    const { timeout = 10000, throwOnTimeout = true } = o;
+    return new Promise((res, rej) => {
+        const existing = qs<T>(sel);
+        if (existing) return res(existing);
         let timer: number | null = null;
-        let observer: MutationObserver | null = null;
-
+        let obs: MutationObserver | null = null;
         const cleanup = (): void => {
-            if (observer) {
-                observer.disconnect();
-                observer = null;
-            }
-            if (timer !== null) {
-                clearTimeout(timer);
-                timer = null;
-            }
+            if (obs) { obs.disconnect(); obs = null; }
+            if (timer !== null) { clearTimeout(timer); timer = null; }
         };
-
-        observer = new MutationObserver(() => {
-            const el = qs<T>(selector);
-            if (el) {
-                cleanup();
-                resolve(el);
-            }
+        obs = new MutationObserver(() => {
+            const el = qs<T>(sel);
+            if (el) { cleanup(); res(el); }
         });
-
-        // Observe documentElement so we catch additions even before <body> is ready
-        const target = document.body || document.documentElement;
-        observer.observe(target, { childList: true, subtree: true });
-
-        if (timeout > 0) {
-            timer = window.setTimeout(() => {
-                cleanup();
-                if (throwOnTimeout) {
-                    reject(new Error(`Element "${selector}" not found within ${timeout}ms`));
-                } else {
-                    resolve(null as unknown as T);
-                }
-            }, timeout);
-        }
+        obs.observe(document.body || document.documentElement, { childList: true, subtree: true });
+        if (timeout > 0) timer = window.setTimeout(() => {
+            cleanup();
+            if (throwOnTimeout) rej(new Error(`Element "${sel}" not found within ${timeout}ms`));
+            else res(null as unknown as T);
+        }, timeout);
     });
 }
 
-/** Wait for a selector and return all matching elements. */
-export function waitForElements<T extends Element = Element>(
-    selector: string,
-    options: WaitOptions = {}
-): Promise<T[]> {
-    return waitForElement(selector, options).then((el) => {
-        if (!el) return [];
-        return qsa<T>(selector);
-    });
+export function waitForElements<T extends Element = Element>(sel: string, o: WaitOptions = {}): Promise<T[]> {
+    return waitForElement(sel, o).then(el => el ? qsa<T>(sel) : []);
 }
 
-// ============================================================
-// CLASS HELPERS
-// ============================================================
-
-export function hasClass(el: Element, className: string): boolean {
-    try {
-        return el.classList.contains(className);
-    } catch {
-        return false;
-    }
+export function hasClass(el: Element, c: string): boolean {
+    try { return el.classList.contains(c); } catch { return false; }
 }
 
-export function addClass(el: Element, className: string): void {
-    try {
-        el.classList.add(className);
-    } catch {}
+export function addClass(el: Element, c: string): void {
+    try { el.classList.add(c); } catch {}
 }
 
-export function removeClass(el: Element, className: string): void {
-    try {
-        el.classList.remove(className);
-    } catch {}
+export function removeClass(el: Element, c: string): void {
+    try { el.classList.remove(c); } catch {}
 }
 
-export function toggleClass(el: Element, className: string, force?: boolean): boolean {
-    try {
-        return el.classList.toggle(className, force);
-    } catch {
-        return false;
-    }
+export function toggleClass(el: Element, c: string, force?: boolean): boolean {
+    try { return el.classList.toggle(c, force); } catch { return false; }
 }
 
-export function replaceClass(el: Element, oldClass: string, newClass: string): void {
-    try {
-        if (el.classList.contains(oldClass)) {
-            el.classList.remove(oldClass);
-            el.classList.add(newClass);
-        }
-    } catch {}
+export function replaceClass(el: Element, o: string, n: string): void {
+    try { if (el.classList.contains(o)) { el.classList.remove(o); el.classList.add(n); } } catch {}
 }
 
-// ============================================================
-// TREE NAVIGATION
-// ============================================================
-
-export function findParent(el: Element, selector: string): Element | null {
+export function findParent(el: Element, sel: string): Element | null {
     try {
-        let parent = el.parentElement;
-        while (parent) {
-            if (parent.matches(selector)) return parent;
-            parent = parent.parentElement;
-        }
+        let p = el.parentElement;
+        while (p) { if (p.matches(sel)) return p; p = p.parentElement; }
     } catch {}
     return null;
 }
 
-export function findParentByClass(el: Element, className: string): Element | null {
-    return findParent(el, `.${className}`);
+export function findParentByClass(el: Element, c: string): Element | null {
+    return findParent(el, `.${c}`);
 }
 
-export function closest<T extends Element = Element>(el: Element, selector: string): T | null {
-    try {
-        return el.closest<T>(selector);
-    } catch {
-        return null;
-    }
+export function closest<T extends Element = Element>(el: Element, sel: string): T | null {
+    try { return el.closest<T>(sel); } catch { return null; }
 }
-
-// ============================================================
-// VISIBILITY
-// ============================================================
 
 export function isVisible(el: HTMLElement): boolean {
     return el.offsetParent !== null || el.style.display !== 'none';
 }
 
-export function isInDOM(el: Element): boolean {
-    return document.contains(el);
+export function isInDOM(el: Element): boolean { return document.contains(el); }
+export function getText(el: Element): string { return el.textContent?.trim() || ''; }
+
+export function getAttr(el: Element, a: string): string | null {
+    try { return el.getAttribute(a); } catch { return null; }
 }
 
-// ============================================================
-// READ / WRITE
-// ============================================================
-
-export function getText(el: Element): string {
-    return el.textContent?.trim() || '';
+export function insertAfter(el: Element, ref: Element): void {
+    try { ref.parentNode?.insertBefore(el, ref.nextSibling); } catch {}
 }
 
-export function getAttr(el: Element, attr: string): string | null {
-    try {
-        return el.getAttribute(attr);
-    } catch {
-        return null;
-    }
+export function insertBefore(el: Element, ref: Element): void {
+    try { ref.parentNode?.insertBefore(el, ref); } catch {}
 }
 
-export function insertAfter(el: Element, referenceNode: Element): void {
-    try {
-        referenceNode.parentNode?.insertBefore(el, referenceNode.nextSibling);
-    } catch {}
+export function appendTo(el: Element, p: Element): void {
+    try { p.appendChild(el); } catch {}
 }
 
-export function insertBefore(el: Element, referenceNode: Element): void {
-    try {
-        referenceNode.parentNode?.insertBefore(el, referenceNode);
-    } catch {}
+export function prependTo(el: Element, p: Element): void {
+    try { p.prepend(el); } catch {}
 }
 
-export function appendTo(el: Element, parent: Element): void {
-    try {
-        parent.appendChild(el);
-    } catch {}
+export function updateText(el: Element, t: string): void {
+    try { if (el.textContent !== t) el.textContent = t; } catch {}
 }
 
-export function prependTo(el: Element, parent: Element): void {
-    try {
-        parent.prepend(el);
-    } catch {}
+export function updateHTML(el: Element, h: string): void {
+    try { if (el.innerHTML !== h) el.innerHTML = h; } catch {}
 }
 
-export function updateText(el: Element, text: string): void {
-    try {
-        if (el.textContent !== text) el.textContent = text;
-    } catch {}
+export function updateStyle(el: HTMLElement, p: string, v: string): void {
+    try { (el.style as any)[p] = v; } catch {}
 }
 
-export function updateHTML(el: Element, html: string): void {
-    try {
-        if (el.innerHTML !== html) el.innerHTML = html;
-    } catch {}
-}
+interface StyleTask { el: HTMLElement; prop: string; value: string; }
+let sbatch: StyleTask[] = [];
+let stimer: number | null = null;
 
-export function updateStyle(el: HTMLElement, property: string, value: string): void {
-    try {
-        (el.style as any)[property] = value;
-    } catch {}
-}
-
-// ============================================================
-// BATCH STYLE UPDATES
-// ============================================================
-
-interface StyleTask {
-    el: HTMLElement;
-    prop: string;
-    value: string;
-}
-
-let styleBatch: StyleTask[] = [];
-let styleBatchTimer: number | null = null;
-const STYLE_BATCH_DELAY = 50;
-
-export function batchStyleUpdate(el: HTMLElement, prop: string, value: string): void {
-    styleBatch.push({ el, prop, value });
-    if (styleBatchTimer !== null) return;
-    styleBatchTimer = window.setTimeout(flushStyleBatch, STYLE_BATCH_DELAY);
+export function batchStyleUpdate(el: HTMLElement, p: string, v: string): void {
+    sbatch.push({ el, prop: p, value: v });
+    if (stimer !== null) return;
+    stimer = window.setTimeout(flushStyleBatch, 50);
 }
 
 export function flushStyleBatch(): void {
-    if (styleBatchTimer !== null) {
-        clearTimeout(styleBatchTimer);
-        styleBatchTimer = null;
-    }
-    if (styleBatch.length === 0) return;
-
-    const batch = styleBatch;
-    styleBatch = [];
-
-    for (const { el, prop, value } of batch) {
-        try {
-            (el.style as any)[prop] = value;
-        } catch {}
+    if (stimer !== null) { clearTimeout(stimer); stimer = null; }
+    if (sbatch.length === 0) return;
+    const b = sbatch; sbatch = [];
+    for (const { el, prop, value } of b) {
+        try { (el.style as any)[prop] = value; } catch {}
     }
 }
 
-// ============================================================
-// FACADE (optional grouped API)
-// ============================================================
-
 export const dom = {
-    qs,
-    qsa,
-    exists,
-    createElement,
-    createSimpleElement,
-    cloneElement,
-    removeElements,
-    hideElements,
-    showElements,
-    toggleElements,
-    waitForElement,
-    waitForElements,
-    hasClass,
-    addClass,
-    removeClass,
-    toggleClass,
-    replaceClass,
-    findParent,
-    findParentByClass,
-    closest,
-    isVisible,
-    isInDOM,
-    getText,
-    getAttr,
-    insertAfter,
-    insertBefore,
-    appendTo,
-    prependTo,
-    updateText,
-    updateHTML,
-    updateStyle,
-    batchStyleUpdate,
-    flushStyleBatch,
+    qs, qsa, exists, createElement, createSimpleElement, cloneElement,
+    removeElements, hideElements, showElements, toggleElements,
+    waitForElement, waitForElements,
+    hasClass, addClass, removeClass, toggleClass, replaceClass,
+    findParent, findParentByClass, closest,
+    isVisible, isInDOM, getText, getAttr,
+    insertAfter, insertBefore, appendTo, prependTo,
+    updateText, updateHTML, updateStyle,
+    batchStyleUpdate, flushStyleBatch,
 };

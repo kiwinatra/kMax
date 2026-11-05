@@ -1,96 +1,67 @@
 /*
 * @author: potemk.in
 * @brief: Persistence for chat tags.
-* @desc: Reads/writes ChatTagSettings to localStorage via the central storage layer.
-*       Default settings are created fresh on each call — never shared by reference.
-*       Feature is off by default (matches registry FEATURES.chatTags.default = false).
 */
 
 import { storage } from '../../core/storage';
 import { ChatTag, ChatTagSettings } from './types';
 
-const STORAGE_KEY = 'chatTags';
+const KEY = 'chatTags';
 
-function createDefaultSettings(): ChatTagSettings {
-    return {
-        tags: [],
-        enabled: false,
-    };
-}
-
-// ============================================================
-// READ / WRITE
-// ============================================================
+const def = (): ChatTagSettings => ({ tags: [], enabled: false });
 
 export function getChatTags(): ChatTagSettings {
     try {
-        const data = storage.get<ChatTagSettings>(STORAGE_KEY);
-        if (data && Array.isArray(data.tags)) {
-            return {
-                tags: data.tags,
-                enabled: typeof data.enabled === 'boolean' ? data.enabled : false,
-            };
+        const d = storage.get<ChatTagSettings>(KEY);
+        if (d && Array.isArray(d.tags)) {
+            return { tags: d.tags, enabled: typeof d.enabled === 'boolean' ? d.enabled : false };
         }
-        return createDefaultSettings();
-    } catch {
-        return createDefaultSettings();
-    }
+    } catch {}
+    return def();
 }
 
-export function saveChatTags(settings: ChatTagSettings): void {
-    storage.set(STORAGE_KEY, settings);
+export function saveChatTags(s: ChatTagSettings): void {
+    storage.set(KEY, s);
 }
-
-// ============================================================
-// TAG CRUD
-// ============================================================
 
 export function addTag(tag: ChatTag): void {
-    const settings = getChatTags();
-    settings.tags.push(tag);
-    saveChatTags(settings);
+    const s = getChatTags();
+    s.tags.push(tag);
+    saveChatTags(s);
 }
 
-export function removeTag(tagId: string): void {
-    const settings = getChatTags();
-    settings.tags = settings.tags.filter((t) => t.id !== tagId);
-    saveChatTags(settings);
+export function removeTag(id: string): void {
+    const s = getChatTags();
+    s.tags = s.tags.filter(t => t.id !== id);
+    saveChatTags(s);
 }
 
-export function updateTag(tagId: string, updates: Partial<ChatTag>): void {
-    const settings = getChatTags();
-    const index = settings.tags.findIndex((t) => t.id === tagId);
-    if (index === -1) return;
-    settings.tags[index] = { ...settings.tags[index], ...updates };
-    saveChatTags(settings);
+export function updateTag(id: string, updates: Partial<ChatTag>): void {
+    const s = getChatTags();
+    const i = s.tags.findIndex(t => t.id === id);
+    if (i === -1) return;
+    s.tags[i] = { ...s.tags[i], ...updates };
+    saveChatTags(s);
 }
 
-// ============================================================
-// LOOKUPS
-// ============================================================
-
-export function getTagByChatName(chatName: string): ChatTag | undefined {
-    if (!chatName) return undefined;
-    const lower = chatName.toLowerCase();
-    return getChatTags().tags.find((t) => t.chatName.toLowerCase() === lower);
+export function getTagByChatName(name: string): ChatTag | undefined {
+    if (!name) return undefined;
+    const lower = name.toLowerCase();
+    return getChatTags().tags.find(t => t.chatName.toLowerCase() === lower);
 }
 
-export function getTagsByChatName(chatName: string): ChatTag[] {
-    if (!chatName) return [];
-    const lower = chatName.toLowerCase();
-    return getChatTags().tags.filter((t) => t.chatName.toLowerCase().includes(lower));
+export function getTagsByChatName(name: string): ChatTag[] {
+    if (!name) return [];
+    const lower = name.toLowerCase();
+    return getChatTags().tags.filter(t => t.chatName.toLowerCase().includes(lower));
 }
 
 export function getAllTags(): ChatTag[] {
     return getChatTags().tags;
 }
 
-// ============================================================
-// CLEANUP / HELPERS
-// ============================================================
-
 export function clearAllTags(): void {
-    saveChatTags(createDefaultSettings());
+    saveChatTags(def());
 }
 
 export function generateTagId(): string {

@@ -1,95 +1,46 @@
 /*
 * @author: potemk.in
 * @brief: Hides the "Sign in to Sferum" button in the sidebar.
-* @desc: Uses display:none instead of node removal — fully idempotent and reversible without storing DOM positions. Registry triggers apply() when `.item` nodes appear. No local observer, no timers, no hidden-button map.
+* @desc: Uses display:none — fully idempotent and reversible.
 */
 
 import { logger } from '../../core/logger';
 import { storage } from '../../core/storage';
 import { qsa } from '../../core/dom';
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
-const SFERUM_BUTTON_SELECTOR = '.item.svelte-6bkz6t';
-const SFERUM_FALLBACK_SELECTOR = '.item';
-const SFERUM_TEXT = 'Войти в Cферум';
-
-// ============================================================
-// STATE
-// ============================================================
-
+const PRIMARY = '.item.svelte-6bkz6t';
+const FALLBACK = '.item';
+const TEXT = 'Войти в Cферум';
 let isEnabled = false;
 
-// ============================================================
-// DETECTION
-// ============================================================
-
-function isSferumButton(el: Element): boolean {
-    const text = el.textContent?.trim() || '';
-    if (text.includes(SFERUM_TEXT)) return true;
-
-    const spans = el.querySelectorAll('span');
-    for (const span of spans) {
-        if (span.textContent?.trim().includes(SFERUM_TEXT)) {
-            return true;
-        }
+function isSferum(el: Element): boolean {
+    if ((el.textContent?.trim() || '').includes(TEXT)) return true;
+    for (const s of el.querySelectorAll('span')) {
+        if (s.textContent?.trim().includes(TEXT)) return true;
     }
     return false;
 }
 
-function findSferumButtons(): HTMLElement[] {
-    let candidates = qsa<HTMLElement>(SFERUM_BUTTON_SELECTOR);
-    if (candidates.length === 0) {
-        candidates = qsa<HTMLElement>(SFERUM_FALLBACK_SELECTOR);
-    }
-    return candidates.filter(isSferumButton);
+function find(): HTMLElement[] {
+    const primary = qsa<HTMLElement>(PRIMARY);
+    const pool = primary.length > 0 ? primary : qsa<HTMLElement>(FALLBACK);
+    return pool.filter(isSferum);
 }
 
-// ============================================================
-// DOM PROCESSING
-// ============================================================
-
 function hideAll(): void {
-    const buttons = findSferumButtons();
-    let count = 0;
-    for (const btn of buttons) {
-        if (btn.style.display !== 'none') {
-            btn.style.display = 'none';
-            count++;
-        }
-    }
-    if (count > 0) {
-        logger.debug(`🧹 Hidden ${count} Sferum button(s)`);
-    }
+    let c = 0;
+    for (const el of find()) if (el.style.display !== 'none') { el.style.display = 'none'; c++; }
+    if (c > 0) logger.debug(`🧹 Hidden ${c} Sferum button(s)`);
 }
 
 function showAll(): void {
-    const buttons = findSferumButtons();
-    let count = 0;
-    for (const btn of buttons) {
-        if (btn.style.display === 'none') {
-            btn.style.display = '';
-            count++;
-        }
-    }
-    if (count > 0) {
-        logger.debug(`♻️ Restored ${count} Sferum button(s)`);
-    }
+    let c = 0;
+    for (const el of find()) if (el.style.display === 'none') { el.style.display = ''; c++; }
+    if (c > 0) logger.debug(`♻️ Restored ${c} Sferum button(s)`);
 }
 
-// ============================================================
-// PUBLIC API
-// ============================================================
-
-/** Idempotent — syncs visibility with current storage flag. */
 export function apply(): void {
-    if (storage.getBoolean('hideSferum')) {
-        hideAll();
-    } else {
-        showAll();
-    }
+    storage.getBoolean('hideSferum') ? hideAll() : showAll();
 }
 
 export function enable(): void {
@@ -107,13 +58,10 @@ export function disable(): void {
 }
 
 export function toggle(): boolean {
-    const newState = !storage.getBoolean('hideSferum');
-    storage.setBoolean('hideSferum', newState);
-    if (newState) enable();
-    else disable();
-    return newState;
+    const next = !storage.getBoolean('hideSferum');
+    storage.setBoolean('hideSferum', next);
+    next ? enable() : disable();
+    return next;
 }
 
-export function isFeatureEnabled(): boolean {
-    return isEnabled;
-}
+export function isFeatureEnabled(): boolean { return isEnabled; }

@@ -1,7 +1,7 @@
 /*
 * @author: potemk.in
 * @brief: Applies colored tags to chats based on their title.
-* @desc: Pure apply-based feature. Registry triggers apply() when chat nodes appear in the DOM batch. Idempotent via WeakSet of processed chat elements and per-container tag check. Enabled state lives inside ChatTagSettings (not a plain boolean). No local observer, no timers.
+* @desc: Pure apply-based feature. Idempotent via WeakSet + per-container check.
 */
 
 import { logger } from '../../core/logger';
@@ -10,159 +10,108 @@ import { OFFSETS } from '../../offsets';
 import { getChatTags, getTagByChatName, saveChatTags } from './storage';
 import { ChatTag } from './types';
 
-// ============================================================
-// STATE
-// ============================================================
-
 let isEnabled = false;
-let processedChats = new WeakSet<HTMLElement>();
+let processed = new WeakSet<HTMLElement>();
 
-const CHAT_SELECTORS = [
+const CHAT_SELS = [
     OFFSETS.classes.chatItem,
     '.wrapper.svelte-q2jdqb',
     '.cell.svelte-q2jdqb',
 ];
 
-const TITLE_SELECTORS = [
+const TITLE_SELS = [
     OFFSETS.classes.chatItemTitle,
     '.cell .title.svelte-q2jdqb .text.svelte-1riu5uh',
     '.cell .title .text',
     '.title .text',
 ];
 
-const CONTAINER_SELECTORS = [
+const CONTAINER_SELS = [
     '.cell .title.svelte-q2jdqb',
     '.cell .title',
     '.title',
 ];
 
-// ============================================================
-// DOM HELPERS
-// ============================================================
-
-function findChatItems(): HTMLElement[] {
-    for (const selector of CHAT_SELECTORS) {
-        const items = qsa<HTMLElement>(selector);
-        if (items.length > 0) return items;
+function findChats(): HTMLElement[] {
+    for (const s of CHAT_SELS) {
+        const els = qsa<HTMLElement>(s);
+        if (els.length > 0) return els;
     }
     return [];
 }
 
-function getChatTitle(chatElement: HTMLElement): string {
-    for (const selector of TITLE_SELECTORS) {
-        const el = chatElement.querySelector(selector);
-        if (el) return el.textContent?.trim() || '';
+function getTitle(el: HTMLElement): string {
+    for (const s of TITLE_SELS) {
+        const t = el.querySelector(s);
+        if (t) return t.textContent?.trim() || '';
     }
-    const titleEl = chatElement.querySelector('.title');
-    return titleEl ? titleEl.textContent?.trim() || '' : '';
+    const t = el.querySelector('.title');
+    return t ? t.textContent?.trim() || '' : '';
 }
 
-function getChatContainer(chatElement: HTMLElement): HTMLElement | null {
-    for (const selector of CONTAINER_SELECTORS) {
-        const container = chatElement.querySelector<HTMLElement>(selector);
-        if (container) return container;
+function getContainer(el: HTMLElement): HTMLElement | null {
+    for (const s of CONTAINER_SELS) {
+        const c = el.querySelector<HTMLElement>(s);
+        if (c) return c;
     }
     return null;
 }
 
-function createTagElement(tag: ChatTag): HTMLElement {
-    const tagEl = document.createElement('span');
-    tagEl.className = 'kmod-chat-tag';
-    tagEl.style.cssText = `
-        display: inline-block;
-        font-size: 10px;
-        font-weight: 700;
-        color: #fff;
-        background: ${tag.color};
-        padding: 2px 10px;
-        border-radius: 12px;
-        margin-left: 8px;
-        letter-spacing: 0.3px;
-        text-transform: uppercase;
-        vertical-align: middle;
-        line-height: 18px;
-        user-select: none;
-        flex-shrink: 0;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+function makeTag(tag: ChatTag): HTMLElement {
+    const el = document.createElement('span');
+    el.className = 'kmod-chat-tag';
+    el.style.cssText = `
+        display:inline-block;font-size:10px;font-weight:700;color:#fff;
+        background:${tag.color};padding:2px 10px;border-radius:12px;
+        margin-left:8px;letter-spacing:0.3px;text-transform:uppercase;
+        vertical-align:middle;line-height:18px;user-select:none;flex-shrink:0;
+        box-shadow:0 2px 8px rgba(0,0,0,0.15);
     `;
-    tagEl.textContent = tag.tagName;
-    tagEl.title = `Тег: ${tag.tagName}\nЧат: ${tag.chatName}`;
-    return tagEl;
+    el.textContent = tag.tagName;
+    el.title = `Тег: ${tag.tagName}\nЧат: ${tag.chatName}`;
+    return el;
 }
 
-// ============================================================
-// APPLICATION
-// ============================================================
-
-function applyTagToChat(chatElement: HTMLElement): boolean {
-    if (processedChats.has(chatElement)) return false;
-
-    const title = getChatTitle(chatElement);
+function applyTag(chat: HTMLElement): boolean {
+    if (processed.has(chat)) return false;
+    const title = getTitle(chat);
     if (!title) return false;
-
     const tag = getTagByChatName(title);
     if (!tag) return false;
-
-    const container = getChatContainer(chatElement);
+    const container = getContainer(chat);
     if (!container) return false;
-
-    if (container.querySelector('.kmod-chat-tag')) {
-        processedChats.add(chatElement);
-        return false;
-    }
-
-    container.appendChild(createTagElement(tag));
-    processedChats.add(chatElement);
-    logger.debug(`🏷️ Tag "${tag.tagName}" applied to chat: ${title}`);
+    if (container.querySelector('.kmod-chat-tag')) { processed.add(chat); return false; }
+    container.appendChild(makeTag(tag));
+    processed.add(chat);
+    logger.debug(`🏷️ Tag "${tag.tagName}" applied to: ${title}`);
     return true;
 }
 
 function processPage(): void {
-    const settings = getChatTags();
-    if (!settings.enabled) return;
-    if (settings.tags.length === 0) return;
-
-    const chatItems = findChatItems();
-    if (chatItems.length === 0) return;
-
+    const s = getChatTags();
+    if (!s.enabled || s.tags.length === 0) return;
+    const chats = findChats();
+    if (chats.length === 0) return;
     let applied = 0;
-    for (const chat of chatItems) {
-        if (applyTagToChat(chat)) applied++;
-    }
-
-    if (applied > 0) {
-        logger.debug(`🏷️ Applied ${applied} chat tags`);
-    }
+    for (const c of chats) if (applyTag(c)) applied++;
+    if (applied > 0) logger.debug(`🏷️ Applied ${applied} chat tags`);
 }
 
-function removeAllTags(): void {
-    document.querySelectorAll('.kmod-chat-tag').forEach((el) => el.remove());
-    processedChats = new WeakSet();
+function removeAll(): void {
+    document.querySelectorAll('.kmod-chat-tag').forEach(e => e.remove());
+    processed = new WeakSet();
 }
 
-// ============================================================
-// PUBLIC API
-// ============================================================
-
-/** Idempotent — reads current ChatTagSettings and applies matching tags. */
 export function apply(): void {
-    if (!getChatTags().enabled) {
-        removeAllTags();
-        return;
-    }
+    if (!getChatTags().enabled) { removeAll(); return; }
     processPage();
 }
 
 export function enable(): void {
     if (isEnabled) return;
     isEnabled = true;
-
-    const settings = getChatTags();
-    if (!settings.enabled) {
-        settings.enabled = true;
-        saveChatTags(settings);
-    }
-
+    const s = getChatTags();
+    if (!s.enabled) { s.enabled = true; saveChatTags(s); }
     logger.info('🏷️ Chat tags enabled');
     processPage();
 }
@@ -170,38 +119,23 @@ export function enable(): void {
 export function disable(): void {
     if (!isEnabled) return;
     isEnabled = false;
-
-    const settings = getChatTags();
-    if (settings.enabled) {
-        settings.enabled = false;
-        saveChatTags(settings);
-    }
-
-    removeAllTags();
+    const s = getChatTags();
+    if (s.enabled) { s.enabled = false; saveChatTags(s); }
+    removeAll();
     logger.info('🏷️ Chat tags disabled');
 }
 
 export function toggle(): boolean {
-    const settings = getChatTags();
-    const newState = !settings.enabled;
-    settings.enabled = newState;
-    saveChatTags(settings);
-
-    if (newState) enable();
-    else disable();
-    return newState;
+    const s = getChatTags();
+    const next = !s.enabled;
+    s.enabled = next;
+    saveChatTags(s);
+    next ? enable() : disable();
+    return next;
 }
 
-export function isFeatureEnabled(): boolean {
-    return isEnabled;
-}
-
-// ============================================================
-// CLEANUP
-// ============================================================
+export function isFeatureEnabled(): boolean { return isEnabled; }
 
 if (typeof window !== 'undefined') {
-    window.addEventListener('beforeunload', () => {
-        processedChats = new WeakSet();
-    });
+    window.addEventListener('beforeunload', () => { processed = new WeakSet(); });
 }

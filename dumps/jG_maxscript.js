@@ -2834,7 +2834,7 @@ function yl(e) {
     let t = e.keyCode || e.which || e.charCode;
     return e.code && /^Key[A-Z]$/.test(e.code) && (t = e.code.charCodeAt(3)), t
 }
-var bl = {
+var KeysIndex = {
         backspace: 8,
         "⌫": 8,
         tab: 9,
@@ -2893,7 +2893,7 @@ var bl = {
         "]": 221,
         "\\": 220
     },
-    xl = {
+    MacOsKeybinds = {
         "⇧": 16,
         shift: 16,
         "⌥": 18,
@@ -2924,15 +2924,15 @@ var bl = {
         91: !1
     },
     Z = {};
-for (let e = 1; e < 20; e++) bl[`f${e}`] = 111 + e;
+for (let e = 1; e < 20; e++) KeysIndex[`f${e}`] = 111 + e;
 var Q = [],
     wl = null,
     Tl = null,
     El = `all`,
     Dl = new Map,
-    Ol = e => bl[e.toLowerCase()] || xl[e.toLowerCase()] || e.toUpperCase().charCodeAt(0),
-    kl = e => Object.keys(bl).find(t => bl[t] === e),
-    Al = e => Object.keys(xl).find(t => xl[t] === e),
+    Ol = e => KeysIndex[e.toLowerCase()] || MacOsKeybinds[e.toLowerCase()] || e.toUpperCase().charCodeAt(0),
+    kl = e => Object.keys(KeysIndex).find(t => KeysIndex[t] === e),
+    Al = e => Object.keys(MacOsKeybinds).find(t => MacOsKeybinds[t] === e),
     jl = e => {
         El = e || `all`
     },
@@ -2984,7 +2984,7 @@ function zl(e) {
     let n = Q.indexOf(t);
     if (n >= 0 && Q.splice(n, 1), e.key && e.key.toLowerCase() === `meta` && Q.splice(0, Q.length), (t === 93 || t === 224) && (t = 91), t in Cl) {
         Cl[t] = !1;
-        for (let e in xl) xl[e] === t && ($[e] = !1)
+        for (let e in MacOsKeybinds) MacOsKeybinds[e] === t && ($[e] = !1)
     }
 }
 var Bl = (e, ...t) => {
@@ -3018,7 +3018,7 @@ var Bl = (e, ...t) => {
                 s = o === `*` ? `*` : Ol(o);
             if (!Z[s]) return;
             t ||= Ml();
-            let c = a > 1 ? gl(xl, i) : [],
+            let c = a > 1 ? gl(MacOsKeybinds, i) : [],
                 l = [];
             Z[s] = Z[s].filter(e => {
                 let r = (!n || e.method === n) && e.scope === t && vl(e.mods, c);
@@ -3046,7 +3046,7 @@ function Ul(e, t) {
             e[t] && Q.indexOf(n) === -1 ? Q.push(n) : !e[t] && Q.indexOf(n) > -1 ? Q.splice(Q.indexOf(n), 1) : t === `metaKey` && e[t] && (Q = Q.filter(e => e in Sl || e === r))
         }), r in Cl) {
         Cl[r] = !0;
-        for (let t in xl) Object.prototype.hasOwnProperty.call(xl, t) && ($[t] = e[Sl[xl[t]]]);
+        for (let t in MacOsKeybinds) Object.prototype.hasOwnProperty.call(MacOsKeybinds, t) && ($[t] = e[Sl[MacOsKeybinds[t]]]);
         if (!n) return
     }
     for (let t in Cl) Object.prototype.hasOwnProperty.call(Cl, t) && (Cl[t] = e[Sl[t]]);
@@ -3087,7 +3087,7 @@ var $ = function e(t, n, r) {
     }
     for (typeof n == `string` && (o = n), p && Bl(t, o); c < i.length; c++) {
         let e = i[c].split(d);
-        a = [], e.length > 1 && (a = gl(xl, e));
+        a = [], e.length > 1 && (a = gl(MacOsKeybinds, e));
         let t = e[e.length - 1];
         t = t === `*` ? `*` : Ol(t), t in Z || (Z[t] = []), Z[t].push({
             keyup: l,
@@ -3126,7 +3126,7 @@ var $ = function e(t, n, r) {
             let t = () => {
                     Q = [];
                     for (let e in Cl) Cl[e] = !1;
-                    for (let t in xl) e[t] = !1
+                    for (let t in MacOsKeybinds) e[t] = !1
                 },
                 n = t,
                 r = t;
@@ -3187,8 +3187,8 @@ var Kl = {
     filter: Il,
     trigger: Wl,
     unbind: Bl,
-    keyMap: bl,
-    modifier: xl,
+    keyMap: KeysIndex,
+    modifier: MacOsKeybinds,
     modifierMap: Sl
 };
 for (let e in Kl) {

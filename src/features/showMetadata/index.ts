@@ -1,145 +1,98 @@
 /*
 * @author: potemk.in
-* @brief: Adds a "Metadata" button to photo containers, showing size, format, and load time.
-* @desc: Pure apply-based feature. Registry triggers apply() when `div.actions` or `img` nodes appear. Idempotent via WeakSet of processed containers + per-container button check. Metadata results are cached by image URL. No local observer, no timers.
+* @brief: Adds a "Metadata" button to photo containers.
+* @desc: Pure apply-based feature. Idempotent via WeakSet. Metadata cached by URL.
 */
 
 import { logger } from '../../core/logger';
 import { storage } from '../../core/storage';
 import { qsa, createElement } from '../../core/dom';
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
-const METADATA_BUTTON_CLASS = 'kmod-metadata-btn';
-const ACTIONS_SELECTOR = 'div.actions.svelte-2k9gk6';
-const MAX_METADATA_CACHE = 100;
-
-// ============================================================
-// STATE
-// ============================================================
+const BTN_CLASS = 'kmod-metadata-btn';
+const ACTIONS_SEL = 'div.actions.svelte-2k9gk6';
+const CACHE_MAX = 100;
 
 let isEnabled = false;
-let processedContainers = new WeakSet<HTMLElement>();
-const metadataCache = new Map<string, ImageMetadata>();
+let processed = new WeakSet<HTMLElement>();
+const cache = new Map<string, ImageMetadata>();
 
 interface ImageMetadata {
-    width: number;
-    height: number;
-    aspectRatio: string;
-    format: string;
-    url: string;
-    fileSize?: number;
-    fileSizeFormatted?: string;
-    loadedAt: string;
+    width: number; height: number;
+    aspectRatio: string; format: string; url: string;
+    fileSize?: number; fileSizeFormatted?: string; loadedAt: string;
 }
 
-// ============================================================
-// FORMATTERS
-// ============================================================
-
-function formatFileSize(bytes: number): string {
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-    if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-    return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+function formatSize(b: number): string {
+    if (b < 1024) return b + ' B';
+    if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+    if (b < 1024 * 1024 * 1024) return (b / 1024 / 1024).toFixed(1) + ' MB';
+    return (b / 1024 / 1024 / 1024).toFixed(2) + ' GB';
 }
 
-// ============================================================
-// METADATA
-// ============================================================
-
-async function getImageMetadata(img: HTMLImageElement): Promise<ImageMetadata> {
-    const cacheKey = img.src;
-    const cached = metadataCache.get(cacheKey);
+async function getMeta(img: HTMLImageElement): Promise<ImageMetadata> {
+    const key = img.src;
+    const cached = cache.get(key);
     if (cached) return cached;
 
-    const metadata: ImageMetadata = {
+    const m: ImageMetadata = {
         width: img.naturalWidth || img.width || 0,
         height: img.naturalHeight || img.height || 0,
         aspectRatio: 'N/A',
         format: 'Unknown',
         url: img.src,
         loadedAt: new Date().toLocaleString('ru-RU', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
+            day: '2-digit', month: '2-digit', year: 'numeric',
+            hour: '2-digit', minute: '2-digit', second: '2-digit',
         }),
     };
 
-    if (metadata.width && metadata.height) {
-        metadata.aspectRatio = (metadata.width / metadata.height).toFixed(2);
-    }
+    if (m.width && m.height) m.aspectRatio = (m.width / m.height).toFixed(2);
 
     if (img.src) {
-        const cleanUrl = img.src.split('?')[0];
-        const ext = cleanUrl.split('.').pop()?.toUpperCase();
-        if (ext && ext.length <= 5) metadata.format = ext;
+        const clean = img.src.split('?')[0];
+        const ext = clean.split('.').pop()?.toUpperCase();
+        if (ext && ext.length <= 5) m.format = ext;
     }
 
     try {
-        const response = await fetch(img.src, { method: 'HEAD', cache: 'force-cache' });
-        const contentLength = response.headers.get('content-length');
-        if (contentLength) {
-            const size = parseInt(contentLength);
-            if (!isNaN(size) && size > 0) {
-                metadata.fileSize = size;
-                metadata.fileSizeFormatted = formatFileSize(size);
-            }
+        const r = await fetch(img.src, { method: 'HEAD', cache: 'force-cache' });
+        const cl = r.headers.get('content-length');
+        if (cl) {
+            const s = parseInt(cl);
+            if (!isNaN(s) && s > 0) { m.fileSize = s; m.fileSizeFormatted = formatSize(s); }
         }
-    } catch {
-        // Silent — file size is optional
-    }
+    } catch {}
 
-    if (metadataCache.size >= MAX_METADATA_CACHE) {
-        const firstKey = metadataCache.keys().next().value;
-        if (firstKey !== undefined) metadataCache.delete(firstKey);
+    if (cache.size >= CACHE_MAX) {
+        const first = cache.keys().next().value;
+        if (first !== undefined) cache.delete(first);
     }
-    metadataCache.set(cacheKey, metadata);
-
-    return metadata;
+    cache.set(key, m);
+    return m;
 }
 
-// ============================================================
-// MODAL HTML
-// ============================================================
-
-function buildMetadataHTML(metadata: ImageMetadata): string {
+function buildHTML(m: ImageMetadata): string {
     const fields: Array<[string, unknown]> = [
-        ['📐 Ширина', metadata.width],
-        ['📏 Высота', metadata.height],
-        ['🔄 Соотношение', metadata.aspectRatio],
-        ['📁 Формат', metadata.format],
-        ['💾 Размер', metadata.fileSizeFormatted],
-        ['🕐 Загружено', metadata.loadedAt],
+        ['📐 Ширина', m.width], ['📏 Высота', m.height],
+        ['🔄 Соотношение', m.aspectRatio], ['📁 Формат', m.format],
+        ['💾 Размер', m.fileSizeFormatted], ['🕐 Загружено', m.loadedAt],
     ];
-
     let html = '';
-    let hasData = false;
-
+    let has = false;
     for (const [label, value] of fields) {
         if (value === undefined || value === null || value === '' || value === 'N/A') continue;
         if (typeof value === 'number' && value === 0) continue;
-        hasData = true;
+        has = true;
         html += `<div class="field"><span class="label">${label}</span><span class="value">${String(value)}</span></div>`;
     }
-
-    if (metadata.url) {
-        hasData = true;
-        html += `<div class="field"><span class="label">🔗 Ссылка</span><span class="value" data-copy="${metadata.url}" style="cursor:pointer;color:#60a5fa;">Копировать</span></div>`;
+    if (m.url) {
+        has = true;
+        html += `<div class="field"><span class="label">🔗 Ссылка</span><span class="value" data-copy="${m.url}" style="cursor:pointer;color:#60a5fa;">Копировать</span></div>`;
     }
-
-    if (!hasData) {
-        html = `<div class="empty">Нет доступных данных</div>`;
-    }
-    return html;
+    return has ? html : `<div class="empty">Нет доступных данных</div>`;
 }
 
-function openMetadataTab(metadata: ImageMetadata): void {
+function openTab(m: ImageMetadata): void {
     const html = `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>📷 Metadata</title>
 <style>
@@ -162,7 +115,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 </style></head>
 <body><div class="container">
 <div class="header"><h1>📷 Информация о фото</h1><button class="close" onclick="window.close()">✕</button></div>
-<div id="content">${buildMetadataHTML(metadata)}</div>
+<div id="content">${buildHTML(m)}</div>
 <div class="footer"><button onclick="window.close()">Закрыть</button></div>
 </div>
 <script>
@@ -179,89 +132,63 @@ document.addEventListener('click',function(e){
 
     try {
         const win = window.open('', '_blank');
-        if (win) {
-            win.document.write(html);
-            win.document.close();
-            win.focus();
-        } else {
+        if (win) { win.document.write(html); win.document.close(); win.focus(); }
+        else {
             logger.error('Не удалось открыть вкладку. Разрешите всплывающие окна.');
             alert('⚠️ Разрешите всплывающие окна для этого сайта, чтобы увидеть метаданные.');
         }
-    } catch (error) {
-        logger.error('Ошибка при открытии вкладки:', error);
+    } catch (e) {
+        logger.error('Ошибка при открытии вкладки:', e);
     }
 }
 
-// ============================================================
-// DOM
-// ============================================================
-
-function findPhotoContainers(): HTMLElement[] {
-    const actionsElements = qsa<HTMLElement>(ACTIONS_SELECTOR);
-    const containers: HTMLElement[] = [];
-
-    for (const actions of actionsElements) {
-        const img = actions.querySelector('img');
-        if (img && img.src) containers.push(actions);
+function findContainers(): HTMLElement[] {
+    const actions = qsa<HTMLElement>(ACTIONS_SEL);
+    const result: HTMLElement[] = [];
+    for (const a of actions) {
+        const img = a.querySelector('img');
+        if (img && img.src) result.push(a);
     }
-    if (containers.length > 0) return containers;
+    if (result.length > 0) return result;
 
-    // Fallback: images with .actions ancestor
-    const allImages = document.querySelectorAll('img');
     const unique = new Set<HTMLElement>();
-    for (const img of allImages) {
+    for (const img of document.querySelectorAll('img')) {
         if (!img.src) continue;
-        let parent = img.parentElement;
-        let depth = 0;
-        while (parent && depth < 5) {
-            if (parent.classList.contains('actions')) {
-                unique.add(parent as HTMLElement);
-                break;
-            }
-            parent = parent.parentElement;
-            depth++;
+        let p = img.parentElement;
+        let d = 0;
+        while (p && d < 5) {
+            if (p.classList.contains('actions')) { unique.add(p as HTMLElement); break; }
+            p = p.parentElement;
+            d++;
         }
     }
     return Array.from(unique);
 }
 
-function addMetadataButton(container: HTMLElement): boolean {
-    if (container.querySelector(`.${METADATA_BUTTON_CLASS}`)) return false;
-    if (processedContainers.has(container)) return false;
-
+function addButton(container: HTMLElement): boolean {
+    if (container.querySelector(`.${BTN_CLASS}`) || processed.has(container)) return false;
     const img = container.querySelector('img') as HTMLImageElement | null;
     if (!img || !img.src) return false;
-
     if (!img.complete || img.naturalWidth === 0) {
-        img.addEventListener(
-            'load',
-            () => {
-                if (isEnabled) addMetadataButton(container);
-            },
-            { once: true }
-        );
+        img.addEventListener('load', () => { if (isEnabled) addButton(container); }, { once: true });
         return false;
     }
 
-    processedContainers.add(container);
+    processed.add(container);
 
     const button = createElement('button', {
-        className: `button button--small button--ghost svelte-15dnyr ${METADATA_BUTTON_CLASS}`,
+        className: `button button--small button--ghost svelte-15dnyr ${BTN_CLASS}`,
         attrs: { title: 'Показать метаданные фото' },
         events: {
             click: async (e) => {
                 e.stopPropagation();
                 const btn = e.currentTarget as HTMLElement;
                 const span = btn.querySelector('.content') as HTMLElement | null;
-                if (span) {
-                    span.textContent = '⏳ Загрузка...';
-                    span.style.opacity = '0.5';
-                }
+                if (span) { span.textContent = '⏳ Загрузка...'; span.style.opacity = '0.5'; }
                 try {
-                    const metadata = await getImageMetadata(img);
-                    openMetadataTab(metadata);
-                } catch (error) {
-                    logger.error('Ошибка получения метаданных:', error);
+                    openTab(await getMeta(img));
+                } catch (err) {
+                    logger.error('Ошибка получения метаданных:', err);
                     if (span) {
                         span.textContent = '❌ Ошибка';
                         span.style.color = '#ed4245';
@@ -280,51 +207,28 @@ function addMetadataButton(container: HTMLElement): boolean {
             },
         },
     });
-
-    const span = createElement('span', {
-        className: 'content svelte-15dnyr',
-        text: 'Metadata',
-    });
-    button.appendChild(span);
+    button.appendChild(createElement('span', { className: 'content svelte-15dnyr', text: 'Metadata' }));
     container.appendChild(button);
     return true;
 }
 
 function processPage(): void {
-    if (!isEnabled) return;
-    if (!storage.getBoolean('showMetadata')) return;
-
-    const containers = findPhotoContainers();
+    if (!isEnabled || !storage.getBoolean('showMetadata')) return;
+    const containers = findContainers();
     if (containers.length === 0) return;
-
     let added = 0;
-    for (const container of containers) {
-        if (addMetadataButton(container)) added++;
-    }
-
-    if (added > 0) {
-        logger.debug(`📷 Added ${added} metadata buttons`);
-    }
+    for (const c of containers) if (addButton(c)) added++;
+    if (added > 0) logger.debug(`📷 Added ${added} metadata buttons`);
 }
 
-function removeAllButtons(): void {
-    const buttons = document.querySelectorAll(`.${METADATA_BUTTON_CLASS}`);
-    for (const btn of buttons) btn.remove();
-    processedContainers = new WeakSet();
-    metadataCache.clear();
+function removeAll(): void {
+    document.querySelectorAll(`.${BTN_CLASS}`).forEach(b => b.remove());
+    processed = new WeakSet();
+    cache.clear();
 }
 
-// ============================================================
-// PUBLIC API
-// ============================================================
-
-/** Idempotent — adds buttons to new containers. */
 export function apply(): void {
-    if (storage.getBoolean('showMetadata')) {
-        processPage();
-    } else {
-        removeAllButtons();
-    }
+    storage.getBoolean('showMetadata') ? processPage() : removeAll();
 }
 
 export function enable(): void {
@@ -337,18 +241,15 @@ export function enable(): void {
 export function disable(): void {
     if (!isEnabled) return;
     isEnabled = false;
-    removeAllButtons();
+    removeAll();
     logger.info('📷 Metadata button disabled');
 }
 
 export function toggle(): boolean {
-    const newState = !storage.getBoolean('showMetadata');
-    storage.setBoolean('showMetadata', newState);
-    if (newState) enable();
-    else disable();
-    return newState;
+    const next = !storage.getBoolean('showMetadata');
+    storage.setBoolean('showMetadata', next);
+    next ? enable() : disable();
+    return next;
 }
 
-export function isFeatureEnabled(): boolean {
-    return isEnabled;
-}
+export function isFeatureEnabled(): boolean { return isEnabled; }

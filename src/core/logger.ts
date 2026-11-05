@@ -1,166 +1,99 @@
 /*
 * @author: potemk.in
 * @brief: Lightweight logger with level filtering and zero-cost disabled paths.
-* @desc: debug/info are silent unless `kmod_debug` storage flag is true or
-*       logView is active. warn/error always print. No `%c` styles are built
-*       when the level is off — the check happens before any string work.
-*       The logView feature does NOT need to know about this; it intercepts
-*       console directly.
+* @desc: debug/info silent unless kmod_debug flag or logView is active.
+*       warn/error always print. No %c styles built when level is off.
 */
 
 import { storage } from './storage';
 
-// ============================================================
-// TYPES
-// ============================================================
-
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
 const PREFIX = '[KMOD]';
-
 const COLORS: Record<LogLevel, string> = {
-    debug: '#888',
-    info: '#4ade80',
-    warn: '#fbbf24',
-    error: '#f87171',
+    debug: '#888', info: '#4ade80', warn: '#fbbf24', error: '#f87171',
 };
 
-const DEBUG_FLAG_KEY = 'kmod_debug';
-
-// ============================================================
-// STATE
-// ============================================================
-
 let enabled = true;
-let verboseCached: boolean | null = null;
-let verboseCachedAt = 0;
+let verbose: boolean | null = null;
+let verboseAt = 0;
 
-const VERBOSE_CACHE_TTL = 1000; // ms
-
-// ============================================================
-// VERBOSE FLAG
-// ============================================================
-
-/**
- * Whether debug/info should actually print.
- * Cached for 1s to avoid hammering storage during log bursts.
- */
 function isVerbose(): boolean {
     const now = Date.now();
-    if (verboseCached !== null && now - verboseCachedAt < VERBOSE_CACHE_TTL) {
-        return verboseCached;
-    }
-
-    let value = false;
+    if (verbose !== null && now - verboseAt < 1000) return verbose;
     try {
-        if (localStorage.getItem(DEBUG_FLAG_KEY) === 'true') {
-            value = true;
-        } else {
-            value = storage.getBoolean('logView');
-        }
+        verbose =
+            localStorage.getItem('kmod_debug') === 'true' ||
+            storage.getBoolean('logView');
     } catch {
-        value = false;
+        verbose = false;
     }
-
-    verboseCached = value;
-    verboseCachedAt = now;
-    return value;
+    verboseAt = now;
+    return verbose;
 }
 
-/** Force a re-read of the verbose flag on the next log call. */
 export function refreshLogger(): void {
-    verboseCached = null;
+    verbose = null;
 }
-
-// ============================================================
-// LOGGER
-// ============================================================
 
 export const logger = {
-    setEnabled(value: boolean): void {
-        enabled = value;
+    setEnabled(v: boolean): void {
+        enabled = v;
     },
 
-    debug(...args: unknown[]): void {
-        if (!enabled || !isVerbose()) return;
-        console.log(`%c${PREFIX}`, `color:${COLORS.debug};font-weight:bold`, ...args);
+    debug(...a: unknown[]): void {
+        if (enabled && isVerbose()) console.log(`%c${PREFIX}`, `color:${COLORS.debug};font-weight:bold`, ...a);
     },
 
-    info(...args: unknown[]): void {
-        if (!enabled || !isVerbose()) return;
-        console.log(`%c${PREFIX}`, `color:${COLORS.info};font-weight:bold`, ...args);
+    info(...a: unknown[]): void {
+        if (enabled && isVerbose()) console.log(`%c${PREFIX}`, `color:${COLORS.info};font-weight:bold`, ...a);
     },
 
-    warn(...args: unknown[]): void {
-        if (!enabled) return;
-        console.warn(`%c${PREFIX}`, `color:${COLORS.warn};font-weight:bold`, ...args);
+    warn(...a: unknown[]): void {
+        if (enabled) console.warn(`%c${PREFIX}`, `color:${COLORS.warn};font-weight:bold`, ...a);
     },
 
-    error(...args: unknown[]): void {
-        if (!enabled) return;
-        console.error(`%c${PREFIX}`, `color:${COLORS.error};font-weight:bold`, ...args);
+    error(...a: unknown[]): void {
+        if (enabled) console.error(`%c${PREFIX}`, `color:${COLORS.error};font-weight:bold`, ...a);
     },
 
-    /** Explicit-level log — same filtering rules as above. */
-    log(level: LogLevel, ...args: unknown[]): void {
+    log(level: LogLevel, ...a: unknown[]): void {
         if (!enabled) return;
         if ((level === 'debug' || level === 'info') && !isVerbose()) return;
-        const method = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
-        method.call(console, `%c${PREFIX}`, `color:${COLORS[level]};font-weight:bold`, ...args);
+        const m = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
+        m.call(console, `%c${PREFIX}`, `color:${COLORS[level]};font-weight:bold`, ...a);
     },
 
     group(label: string): void {
-        if (!enabled || !isVerbose()) return;
-        console.group(`${PREFIX} ${label}`);
+        if (enabled && isVerbose()) console.group(`${PREFIX} ${label}`);
     },
 
     groupEnd(): void {
-        if (!enabled || !isVerbose()) return;
-        console.groupEnd();
+        if (enabled && isVerbose()) console.groupEnd();
     },
 
     table(data: unknown): void {
-        if (!enabled || !isVerbose()) return;
-        console.table(data);
+        if (enabled && isVerbose()) console.table(data);
     },
 
-    errorWithStack(error: Error, context?: string): void {
+    errorWithStack(err: Error, ctx?: string): void {
         if (!enabled) return;
-        console.error(`${PREFIX} ${context || 'Error'}:`, error);
-        if (error.stack) {
-            console.debug(`${PREFIX} Stack:`, error.stack);
-        }
+        console.error(`${PREFIX} ${ctx || 'Error'}:`, err);
+        if (err.stack) console.debug(`${PREFIX} Stack:`, err.stack);
     },
 
     time(label: string, fn: () => void): void {
-        if (!enabled || !isVerbose()) {
-            fn();
-            return;
-        }
+        if (!enabled || !isVerbose()) return fn();
         const tag = `${PREFIX} ${label}`;
         console.time(tag);
-        try {
-            fn();
-        } finally {
-            console.timeEnd(tag);
-        }
+        try { fn(); } finally { console.timeEnd(tag); }
     },
 
     async timeAsync<T>(label: string, fn: () => Promise<T>): Promise<T> {
-        if (!enabled || !isVerbose()) {
-            return fn();
-        }
+        if (!enabled || !isVerbose()) return fn();
         const tag = `${PREFIX} ${label}`;
         console.time(tag);
-        try {
-            return await fn();
-        } finally {
-            console.timeEnd(tag);
-        }
+        try { return await fn(); } finally { console.timeEnd(tag); }
     },
 };
 

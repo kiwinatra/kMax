@@ -1,77 +1,30 @@
 /*
 * @author: potemk.in
 * @brief: Hides the user's phone number in the profile.
-* @desc: Pure apply-based feature. Registry triggers apply() when `.phone` nodes appear in the DOM batch. Idempotent — toggling display is a no-op if state already matches storage flag. No local observer, no timers.
+* @desc: Pure apply-based feature. Idempotent.
 */
 
 import { logger } from '../../core/logger';
 import { storage } from '../../core/storage';
 import { qsa } from '../../core/dom';
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
-const PHONE_SELECTOR = '.phone.svelte-6bkz6t';
-const FALLBACK_SELECTOR = '.phone';
-
-// ============================================================
-// STATE
-// ============================================================
-
+const SEL = '.phone.svelte-6bkz6t, .phone';
 let isEnabled = false;
 
-// ============================================================
-// DOM PROCESSING
-// ============================================================
-
-function getPhoneElements(): HTMLElement[] {
-    let elements = qsa<HTMLElement>(PHONE_SELECTOR);
-    if (elements.length === 0) {
-        elements = qsa<HTMLElement>(FALLBACK_SELECTOR);
-    }
-    return elements;
-}
-
 function hideAll(): void {
-    const elements = getPhoneElements();
-    let count = 0;
-    for (const el of elements) {
-        if (el.style.display !== 'none') {
-            el.style.display = 'none';
-            count++;
-        }
-    }
-    if (count > 0) {
-        logger.debug(`📱 Hidden ${count} phone element(s)`);
-    }
+    let c = 0;
+    for (const el of qsa<HTMLElement>(SEL)) if (el.style.display !== 'none') { el.style.display = 'none'; c++; }
+    if (c > 0) logger.debug(`📱 Hidden ${c} phone element(s)`);
 }
 
 function showAll(): void {
-    const elements = getPhoneElements();
-    let count = 0;
-    for (const el of elements) {
-        if (el.style.display === 'none') {
-            el.style.display = '';
-            count++;
-        }
-    }
-    if (count > 0) {
-        logger.debug(`📱 Shown ${count} phone element(s)`);
-    }
+    let c = 0;
+    for (const el of qsa<HTMLElement>(SEL)) if (el.style.display === 'none') { el.style.display = ''; c++; }
+    if (c > 0) logger.debug(`📱 Shown ${c} phone element(s)`);
 }
 
-// ============================================================
-// PUBLIC API
-// ============================================================
-
-/** Idempotent — syncs display state with current storage flag. */
 export function apply(): void {
-    if (storage.getBoolean('hidePhone')) {
-        hideAll();
-    } else {
-        showAll();
-    }
+    storage.getBoolean('hidePhone') ? hideAll() : showAll();
 }
 
 export function enable(): void {
@@ -89,13 +42,10 @@ export function disable(): void {
 }
 
 export function toggle(): boolean {
-    const newState = !storage.getBoolean('hidePhone');
-    storage.setBoolean('hidePhone', newState);
-    if (newState) enable();
-    else disable();
-    return newState;
+    const next = !storage.getBoolean('hidePhone');
+    storage.setBoolean('hidePhone', next);
+    next ? enable() : disable();
+    return next;
 }
 
-export function isFeatureEnabled(): boolean {
-    return isEnabled;
-}
+export function isFeatureEnabled(): boolean { return isEnabled; }

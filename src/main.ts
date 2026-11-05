@@ -1,7 +1,8 @@
 /*
 * @author: potemk.in
-* @brief: Application bootstrap — initialization, feature application, DOM watcher, global API, error handling.
-* @desc: Entry point that wires together the config, locales, storage, registry, UI, and the centralized DOM observer. Uses the new batch-based observer so features receive only the nodes that changed in the current frame, avoiding full-document rescans. Handles retry on init, global API exposure, crash screen, and cleanup.
+* @brief: Application bootstrap — init, feature application, DOM watcher, global API, error handling.
+* @desc: Wires config, locales, storage, registry, UI, and the centralized observer.
+*       Uses batch-based observer so features receive only what changed.
 */
 
 import { CONFIG } from './config';
@@ -19,88 +20,46 @@ import {
 import { createVersionBadge } from './ui/versionBadge';
 import { waitForSettingsAndCreateButtons } from './ui/buttons';
 import { openSettingsModal } from './ui/settingsModal';
-import {
-    showLoader,
-    hideLoader,
-    showCrashScreen,
-    isCrashScreenActive,
-} from './ui/loader';
-import { FEATURES } from './registry';
+import { showLoader, hideLoader, showCrashScreen, isCrashScreenActive } from './ui/loader';
 import { whenIdle } from './core/performance';
 import { applyStoredFont } from './features/changeFont';
 import { dumpScripts } from './features/dumpScripts';
-
-
-// ============================================================
-// STATE
-// ============================================================
 
 let initialized = false;
 let initPromise: Promise<void> | null = null;
 let unwatchDom: (() => void) | null = null;
 
-const MAX_INIT_ATTEMPTS = 3;
-
-// ============================================================
-// HELPERS
-// ============================================================
+const MAX_ATTEMPTS = 3;
 
 function isMaxSite(): boolean {
-    try {
-        return window.location.hostname.includes('max.ru');
-    } catch {
-        return false;
-    }
+    try { return window.location.hostname.includes('max.ru'); } catch { return false; }
 }
 
-function safeApplyAllFeatures(): void {
-    try {
-        applyAllFeatures();
-    } catch (error) {
-        logger.error('Failed to apply all features:', error);
-    }
+function safeApplyAll(): void {
+    try { applyAllFeatures(); } catch (e) { logger.error('Failed to apply all features:', e); }
 }
 
-/**
- * Called on every batched DOM mutation.
- * The observer already batches by rAF, so no extra debounce needed.
- */
 function handleMutations(batch: ObserverBatch): void {
-    try {
-        applyOnMutations(batch);
-    } catch (error) {
-        logger.error('Error in mutation handler:', error);
-    }
+    try { applyOnMutations(batch); } catch (e) { logger.error('Error in mutation handler:', e); }
 }
-
-// ============================================================
-// INIT
-// ============================================================
 
 async function init(): Promise<void> {
-    if (initialized) {
-        logger.debug('Already initialized, skipping');
-        return;
-    }
-
-    if (initPromise) {
-        logger.debug('Initialization already in progress, waiting...');
-        return initPromise;
-    }
+    if (initialized) { logger.debug('Already initialized'); return; }
+    if (initPromise) { logger.debug('Init in progress, waiting...'); return initPromise; }
 
     initPromise = (async () => {
         let attempts = 0;
-        while (attempts < MAX_INIT_ATTEMPTS) {
+        while (attempts < MAX_ATTEMPTS) {
             try {
                 attempts++;
                 await doInit();
                 initialized = true;
                 logger.info(`✅ ${CONFIG.name} v${CONFIG.version} initialized successfully`);
                 return;
-            } catch (error) {
-                logger.error(`Init attempt ${attempts}/${MAX_INIT_ATTEMPTS} failed:`, error);
-                if (attempts >= MAX_INIT_ATTEMPTS) throw error;
-                await new Promise((resolve) => setTimeout(resolve, 500 * attempts));
+            } catch (e) {
+                logger.error(`Init attempt ${attempts}/${MAX_ATTEMPTS} failed:`, e);
+                if (attempts >= MAX_ATTEMPTS) throw e;
+                await new Promise(r => setTimeout(r, 500 * attempts));
             }
         }
     })();
@@ -109,31 +68,19 @@ async function init(): Promise<void> {
 }
 
 async function doInit(): Promise<void> {
-    if (!isMaxSite()) {
-        logger.warn('Mod is not running on max.ru. Some features may not work.');
-    }
+    if (!isMaxSite()) logger.warn('Mod is not running on max.ru. Some features may not work.');
 
     initLocale();
     logger.info(`🌐 Locale: ${getLocale('settingsTitle')}`);
 
-    safeApplyAllFeatures();
+    safeApplyAll();
 
-    try {
-        createVersionBadge(CONFIG.version);
-    } catch (error) {
-        logger.error('Failed to create version badge:', error);
+    try { createVersionBadge(CONFIG.version); } catch (e) { logger.error('Failed to create version badge:', e); }
+
+    try { whenIdle(() => waitForSettingsAndCreateButtons(), 2000); } catch (e) {
+        logger.error('Failed to create settings buttons:', e);
     }
 
-    try {
-        whenIdle(() => {
-            waitForSettingsAndCreateButtons();
-        }, 2000);
-    } catch (error) {
-        logger.error('Failed to create settings buttons:', error);
-    }
-
-    // Single global observer — features subscribe to it via registry.
-    // Main only dispatches the batch to the registry.
     if (!unwatchDom) {
         unwatchDom = watchDOM(handleMutations);
         logger.debug('DOM watcher started');
@@ -142,34 +89,22 @@ async function doInit(): Promise<void> {
     setupGlobalAPI();
     applyStoredFont();
     hideLoader();
-
     logger.info('✅ Mod initialized');
 }
-
-// ============================================================
-// GLOBAL API
-// ============================================================
 
 function setupGlobalAPI(): void {
     if (typeof window === 'undefined') return;
     window.__kmax_dump_scripts = dumpScripts;
-
     window.kmod = {
         config: CONFIG,
         storage,
         locales,
         getLocale,
         utils: { logger },
-        features: {
-            toggleFeature,
-            isFeatureEnabled,
-            applyFeature,
-            applyAllFeatures: safeApplyAllFeatures,
-        },
+        features: { toggleFeature, isFeatureEnabled, applyFeature, applyAllFeatures: safeApplyAll },
         ui: { openSettingsModal },
         version: CONFIG.version,
     };
-
     logger.debug('✅ Global API available: window.kmod');
 }
 
@@ -194,17 +129,9 @@ declare global {
     }
 }
 
-// ============================================================
-// BOOTSTRAP
-// ============================================================
+if (typeof window !== 'undefined') showLoader();
 
-if (typeof window !== 'undefined') {
-    showLoader();
-}
-
-const safeMode =
-    typeof window !== 'undefined' &&
-    localStorage.getItem('kmod_safe_mode') === 'true';
+const safeMode = typeof window !== 'undefined' && localStorage.getItem('kmod_safe_mode') === 'true';
 
 if (safeMode) {
     console.warn('[KMOD] 🛡️ Safe mode enabled — skipping initialization');
@@ -212,26 +139,23 @@ if (safeMode) {
         hideLoader();
         showCrashScreen({
             title: '🛡️ Безопасный режим',
-            message:
-                'Мод отключен в безопасном режиме. Чтобы включить снова — удалите kmod_safe_mode из localStorage.',
+            message: 'Мод отключен в безопасном режиме. Чтобы включить снова — удалите kmod_safe_mode из localStorage.',
         });
     }, 500);
 } else if (typeof window !== 'undefined') {
-    const startInit = () => {
+    const startInit = (): void => {
         whenIdle(() => {
-            init().catch((error) => {
+            init().catch(e => {
                 hideLoader();
                 showCrashScreen({
                     title: '💥 Ошибка инициализации',
-                    message:
-                        'Мод не смог загрузиться. Попробуйте перезагрузить страницу или отключить мод.',
-                    error,
+                    message: 'Мод не смог загрузиться. Попробуйте перезагрузить страницу или отключить мод.',
+                    error: e,
                     details: `Попытка инициализации на ${window.location.hostname}`,
                 });
             });
         }, 1000);
     };
-
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', startInit, { once: true });
     } else {
@@ -239,20 +163,13 @@ if (safeMode) {
     }
 }
 
-// ============================================================
-// GLOBAL ERROR HANDLING
-// ============================================================
-
 if (typeof window !== 'undefined') {
     window.addEventListener('error', (event) => {
         const message = event.message || '';
         const filename = event.filename || '';
         const isKmodError =
-            message.includes('kmod') ||
-            message.includes('kMax') ||
-            message.includes('KMOD') ||
-            filename.includes('kmod') ||
-            filename.includes('kMax');
+            message.includes('kmod') || message.includes('kMax') || message.includes('KMOD') ||
+            filename.includes('kmod') || filename.includes('kMax');
         if (isKmodError && !isCrashScreenActive()) {
             hideLoader();
             showCrashScreen({
@@ -269,10 +186,8 @@ if (typeof window !== 'undefined') {
         const reasonStr = String(reason || '');
         const stack = reason && typeof reason === 'object' ? reason.stack || '' : '';
         const isKmodRejection =
-            stack.includes('kmod') ||
-            stack.includes('kMax') ||
-            reasonStr.includes('kmod') ||
-            reasonStr.includes('kMax');
+            stack.includes('kmod') || stack.includes('kMax') ||
+            reasonStr.includes('kmod') || reasonStr.includes('kMax');
         if (isKmodRejection && !isCrashScreenActive()) {
             hideLoader();
             showCrashScreen({
@@ -282,18 +197,9 @@ if (typeof window !== 'undefined') {
             });
         }
     });
-}
 
-// ============================================================
-// CLEANUP
-// ============================================================
-
-if (typeof window !== 'undefined') {
     window.addEventListener('beforeunload', () => {
-        if (unwatchDom) {
-            unwatchDom();
-            unwatchDom = null;
-        }
+        if (unwatchDom) { unwatchDom(); unwatchDom = null; }
         logger.debug('Cleanup completed');
     });
 }

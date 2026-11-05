@@ -1,98 +1,68 @@
 /*
 * @author: potemk.in
 * @brief: Persistence for quick reply templates.
-* @desc: Reads/writes TemplatesSettings to localStorage. Default settings are
-*       created fresh on each call. Feature is off by default (matches registry
-*       FEATURES.templates.default = false).
 */
 
 import { storage } from '../../core/storage';
 import { Template, TemplatesSettings } from './types';
 
-const STORAGE_KEY = 'templates';
-
-function createDefaultSettings(): TemplatesSettings {
-    return {
-        templates: [],
-        enabled: false,
-    };
-}
-
-// ============================================================
-// READ / WRITE
-// ============================================================
+const KEY = 'templates';
+const def = (): TemplatesSettings => ({ templates: [], enabled: false });
 
 export function getTemplates(): TemplatesSettings {
     try {
-        const data = storage.get<TemplatesSettings>(STORAGE_KEY);
-        if (data && Array.isArray(data.templates)) {
-            return {
-                templates: data.templates,
-                enabled: typeof data.enabled === 'boolean' ? data.enabled : false,
-            };
+        const d = storage.get<TemplatesSettings>(KEY);
+        if (d && Array.isArray(d.templates)) {
+            return { templates: d.templates, enabled: typeof d.enabled === 'boolean' ? d.enabled : false };
         }
-        return createDefaultSettings();
-    } catch {
-        return createDefaultSettings();
-    }
+    } catch {}
+    return def();
 }
 
-export function saveTemplates(settings: TemplatesSettings): void {
-    storage.set(STORAGE_KEY, settings);
+export function saveTemplates(s: TemplatesSettings): void {
+    storage.set(KEY, s);
 }
 
-// ============================================================
-// TEMPLATE CRUD
-// ============================================================
-
-export function addTemplate(template: Template): void {
-    const settings = getTemplates();
-    settings.templates.push(template);
-    saveTemplates(settings);
+export function addTemplate(t: Template): void {
+    const s = getTemplates();
+    s.templates.push(t);
+    saveTemplates(s);
 }
 
-export function removeTemplate(templateId: string): void {
-    const settings = getTemplates();
-    settings.templates = settings.templates.filter((t) => t.id !== templateId);
-    saveTemplates(settings);
+export function removeTemplate(id: string): void {
+    const s = getTemplates();
+    s.templates = s.templates.filter(t => t.id !== id);
+    saveTemplates(s);
 }
 
-export function updateTemplate(templateId: string, updates: Partial<Template>): void {
-    const settings = getTemplates();
-    const index = settings.templates.findIndex((t) => t.id === templateId);
-    if (index === -1) return;
-    settings.templates[index] = { ...settings.templates[index], ...updates };
-    saveTemplates(settings);
+export function updateTemplate(id: string, updates: Partial<Template>): void {
+    const s = getTemplates();
+    const i = s.templates.findIndex(t => t.id === id);
+    if (i === -1) return;
+    s.templates[i] = { ...s.templates[i], ...updates };
+    saveTemplates(s);
 }
-
-// ============================================================
-// LOOKUPS
-// ============================================================
 
 export function getAllTemplates(): Template[] {
     return getTemplates().templates;
 }
 
-export function getTemplateByCommand(command: string): Template | undefined {
-    if (!command) return undefined;
-    const lower = command.toLowerCase();
-    return getTemplates().templates.find((t) => t.command.toLowerCase() === lower);
+export function getTemplateByCommand(cmd: string): Template | undefined {
+    if (!cmd) return undefined;
+    const lower = cmd.toLowerCase();
+    return getTemplates().templates.find(t => t.command.toLowerCase() === lower);
 }
 
-export function findTemplatesByCommand(command: string): Template[] {
-    if (!command) return [];
-    const lower = command.toLowerCase();
-    return getTemplates().templates.filter((t) => t.command.toLowerCase().startsWith(lower));
+export function findTemplatesByCommand(cmd: string): Template[] {
+    if (!cmd) return [];
+    const lower = cmd.toLowerCase();
+    return getTemplates().templates.filter(t => t.command.toLowerCase().startsWith(lower));
 }
-
-// ============================================================
-// CLEANUP / HELPERS
-// ============================================================
 
 export function generateTemplateId(): string {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
 
 export function clearAllTemplates(): void {
-    saveTemplates(createDefaultSettings());
+    saveTemplates(def());
 }

@@ -1,195 +1,118 @@
 /*
 * @author: potemk.in
 * @brief: Adds the "kMax | " prefix to the document title.
-* @desc: Uses a dedicated MutationObserver on <title> because the centralized
-*       observer only watches <body>. A change to document.title happens in
-*       <head>, so it would be missed otherwise. This is the single documented
-*       exception to the "one observer" rule — the target is a single, tiny
-*       node, and the cost is negligible. All other logic is pure/idempotent
-*       and callable from registry.apply() at any time.
+* @desc: Dedicated MutationObserver on <title> — the centralized observer only
+*       watches <body>, so title changes in <head> would be missed.
 */
 
 import { logger } from '../../core/logger';
 import { storage } from '../../core/storage';
 
-// ============================================================
-// CONSTANTS
-// ============================================================
-
 const PREFIX = 'kMax | ';
-const FALLBACK_TITLE = 'max.ru';
-const DATASET_KEY = 'kmodOriginalTitle';
+const FALLBACK = 'max.ru';
+const DATA_KEY = 'kmodOriginalTitle';
 
-// ============================================================
-// STATE
-// ============================================================
+let titleObs: MutationObserver | null = null;
+let debounceTimer: number | null = null;
 
-let titleObserver: MutationObserver | null = null;
-let applyDebounceTimer: number | null = null;
-
-// ============================================================
-// ORIGINAL TITLE BOOKKEEPING
-// ============================================================
-
-function getStoredOriginalTitle(): string | null {
-    return document.documentElement.dataset[DATASET_KEY] || null;
+function getStoredOriginal(): string | null {
+    return document.documentElement.dataset[DATA_KEY] || null;
 }
 
-function storeOriginalTitle(title: string): void {
-    document.documentElement.dataset[DATASET_KEY] = title;
+function storeOriginal(t: string): void {
+    document.documentElement.dataset[DATA_KEY] = t;
 }
 
 function hasPrefix(): boolean {
     return document.title.startsWith(PREFIX);
 }
 
-function safeSetTitle(newTitle: string): void {
-    if (document.title !== newTitle) {
-        document.title = newTitle;
-    }
+function safeSet(t: string): void {
+    if (document.title !== t) document.title = t;
 }
-
-// ============================================================
-// CORE APPLY / RESTORE
-// ============================================================
 
 function applyTitle(): void {
     if (hasPrefix()) return;
-
-    let original = getStoredOriginalTitle();
-    if (!original) {
-        original = document.title;
-        storeOriginalTitle(original);
-    }
-
-    // Guard against duplicated prefixes from prior sessions
+    let original = getStoredOriginal();
+    if (!original) { original = document.title; storeOriginal(original); }
     if (original.startsWith(PREFIX)) {
         original = original.slice(PREFIX.length);
-        storeOriginalTitle(original);
+        storeOriginal(original);
     }
-
-    safeSetTitle(`${PREFIX}${original}`);
+    safeSet(`${PREFIX}${original}`);
 }
 
 function restoreTitle(): void {
     if (!hasPrefix()) return;
-
-    let original = getStoredOriginalTitle();
-    if (!original) {
-        original = document.title.slice(PREFIX.length);
-    }
-    if (!original) {
-        original = FALLBACK_TITLE;
-    }
-
-    safeSetTitle(original);
+    let original = getStoredOriginal() || document.title.slice(PREFIX.length);
+    if (!original) original = FALLBACK;
+    safeSet(original);
 }
 
-// ============================================================
-// TITLE OBSERVER (single-purpose, documented exception)
-// ============================================================
-
-function scheduleTitleSync(): void {
-    if (applyDebounceTimer !== null) {
-        clearTimeout(applyDebounceTimer);
-    }
-    applyDebounceTimer = window.setTimeout(() => {
-        applyDebounceTimer = null;
+function scheduleSync(): void {
+    if (debounceTimer !== null) clearTimeout(debounceTimer);
+    debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
         if (!storage.getBoolean('replaceTitle')) return;
         if (!hasPrefix()) applyTitle();
     }, 50);
 }
 
-function startTitleObserver(): void {
-    if (titleObserver) return;
-
+function startObs(): void {
+    if (titleObs) return;
     const titleEl = document.querySelector('head > title');
     if (!titleEl) return;
-
-    titleObserver = new MutationObserver(scheduleTitleSync);
-    titleObserver.observe(titleEl, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-    });
-
+    titleObs = new MutationObserver(scheduleSync);
+    titleObs.observe(titleEl, { childList: true, characterData: true, subtree: true });
     logger.debug('📝 Title observer started');
 }
 
-function stopTitleObserver(): void {
-    if (titleObserver) {
-        titleObserver.disconnect();
-        titleObserver = null;
-    }
-    if (applyDebounceTimer !== null) {
-        clearTimeout(applyDebounceTimer);
-        applyDebounceTimer = null;
-    }
+function stopObs(): void {
+    if (titleObs) { titleObs.disconnect(); titleObs = null; }
+    if (debounceTimer !== null) { clearTimeout(debounceTimer); debounceTimer = null; }
 }
 
-// ============================================================
-// PUBLIC API
-// ============================================================
-
-/** Idempotent — syncs document title with the storage flag. */
 export function apply(): void {
     if (storage.getBoolean('replaceTitle')) {
         applyTitle();
-        startTitleObserver();
+        startObs();
     } else {
         restoreTitle();
-        stopTitleObserver();
+        stopObs();
     }
 }
 
 export function enable(): void {
     applyTitle();
-    startTitleObserver();
+    startObs();
     logger.info('📝 Title prefix enabled');
 }
 
 export function disable(): void {
     restoreTitle();
-    stopTitleObserver();
+    stopObs();
     logger.info('📝 Title prefix disabled');
 }
 
 export function toggle(): boolean {
-    const newState = !storage.getBoolean('replaceTitle');
-    storage.setBoolean('replaceTitle', newState);
-    if (newState) enable();
-    else disable();
-    return newState;
+    const next = !storage.getBoolean('replaceTitle');
+    storage.setBoolean('replaceTitle', next);
+    next ? enable() : disable();
+    return next;
 }
 
-export function isFeatureEnabled(): boolean {
-    return titleObserver !== null;
-}
+export function isFeatureEnabled(): boolean { return titleObs !== null; }
 
-// ============================================================
-// BOOTSTRAP + CLEANUP
-// ============================================================
-
-// Start observing as soon as <title> exists in the DOM.
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
-        if (storage.getBoolean('replaceTitle')) startTitleObserver();
+        if (storage.getBoolean('replaceTitle')) startObs();
     }, { once: true });
 } else if (storage.getBoolean('replaceTitle')) {
-    startTitleObserver();
+    startObs();
 }
 
 if (typeof window !== 'undefined') {
-    window.addEventListener('beforeunload', () => {
-        stopTitleObserver();
-    });
+    window.addEventListener('beforeunload', stopObs);
 }
 
-export default {
-    enable,
-    disable,
-    toggle,
-    apply,
-    startTitleObserver,
-    stopTitleObserver,
-};
+export default { enable, disable, toggle, apply, startTitleObserver: startObs, stopTitleObserver: stopObs };

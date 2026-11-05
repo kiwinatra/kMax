@@ -1,24 +1,13 @@
 /*
 * @author: potemk.in
-* @brief: LocalStorage wrapper with in-memory cache for fast, synchronized access.
-* @desc: Provides typed access to localStorage with an in-memory cache layer to avoid repeated disk reads. Cache is invalidated on writes. Supports booleans, strings, objects, debug mode, and cross-feature settings (chatTags, templates, fontFamily).
+* @brief: LocalStorage wrapper with in-memory cache.
+* @desc: Typed access with cache layer to avoid repeated disk reads.
 */
 
 export type StorageKey =
-    | 'hideStories'
-    | 'hideSferum'
-    | 'replaceTitle'
-    | 'hidePhone'
-    | 'blockAnalytics'
-    | 'showCrown'
-    | 'showMetadata'
-    | 'replaceMax'
-    | 'language'
-    | 'logView'
-    | 'fontFamily'
-    | 'chatTags'
-    | 'templates'
-    | 'selfSha';
+    | 'hideStories' | 'hideSferum' | 'replaceTitle' | 'hidePhone'
+    | 'blockAnalytics' | 'showCrown' | 'showMetadata' | 'replaceMax'
+    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha';
 
 interface Settings {
     hideStories: boolean;
@@ -34,57 +23,23 @@ interface Settings {
 }
 
 const DEFAULTS: Settings = {
-    hideStories: false,
-    hideSferum: false,
-    replaceTitle: false,
-    hidePhone: false,
-    blockAnalytics: false,
-    showCrown: false,
-    showMetadata: false,
-    replaceMax: false,
-    language: 'ru',
-    logView: false,
+    hideStories: false, hideSferum: false, replaceTitle: false, hidePhone: false,
+    blockAnalytics: false, showCrown: false, showMetadata: false, replaceMax: false,
+    language: 'ru', logView: false,
 };
 
 const PREFIX = 'kmod_';
-
-// ============================================================
-// IN-MEMORY CACHE
-// ============================================================
-
 const cache = new Map<StorageKey, unknown>();
 let debugMode = false;
-
-function logDebug(...args: unknown[]): void {
-    if (debugMode) console.log('[STORAGE]', ...args);
-}
-
-// ============================================================
-// LOW-LEVEL ACCESS
-// ============================================================
-
-function readRaw(key: StorageKey): string | null {
-    try {
-        return localStorage.getItem(PREFIX + key);
-    } catch {
-        return null;
-    }
-}
-
-// ============================================================
-// GENERIC GET / SET / REMOVE (with cache)
-// ============================================================
 
 function getValue<T = unknown>(key: StorageKey): T | null {
     if (cache.has(key)) {
         const v = cache.get(key);
         return (v === undefined ? null : v) as T | null;
     }
-    const raw = readRaw(key);
-    if (raw === null) {
-        cache.set(key, null);
-        return null;
-    }
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(PREFIX + key); } catch { return null; }
+    if (raw === null) { cache.set(key, null); return null; }
     try {
         const parsed = JSON.parse(raw) as T;
         cache.set(key, parsed);
@@ -99,52 +54,29 @@ function setValue<T = unknown>(key: StorageKey, value: T): void {
     cache.set(key, value);
     try {
         localStorage.setItem(PREFIX + key, JSON.stringify(value));
-        logDebug(`Saved ${PREFIX + key} =`, value);
-    } catch (error) {
-        console.error(`[STORAGE] Set error for "${key}":`, error);
+        if (debugMode) console.log('[STORAGE] Saved', PREFIX + key, value);
+    } catch (e) {
+        console.error(`[STORAGE] Set error for "${key}":`, e);
     }
 }
 
 function removeValue(key: StorageKey): void {
     cache.delete(key);
-    try {
-        localStorage.removeItem(PREFIX + key);
-        logDebug(`Removed ${PREFIX + key}`);
-    } catch (error) {
-        console.error(`[STORAGE] Remove error for "${key}":`, error);
+    try { localStorage.removeItem(PREFIX + key); } catch (e) {
+        console.error(`[STORAGE] Remove error for "${key}":`, e);
     }
 }
 
-// ============================================================
-// BOOLEAN HELPERS (with cache)
-// ============================================================
-
 function getBooleanValue(key: StorageKey): boolean {
-    if (cache.has(key)) {
-        return Boolean(cache.get(key));
-    }
-    const raw = readRaw(key);
-    let value: boolean;
-    if (raw === null) {
-        value = Boolean(DEFAULTS[key as keyof Settings]);
-    } else {
-        try {
-            value = Boolean(JSON.parse(raw));
-        } catch {
-            value = raw === 'true';
-        }
-    }
+    if (cache.has(key)) return Boolean(cache.get(key));
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(PREFIX + key); } catch { return Boolean(DEFAULTS[key as keyof Settings]); }
+    const value = raw === null
+        ? Boolean(DEFAULTS[key as keyof Settings])
+        : (() => { try { return Boolean(JSON.parse(raw)); } catch { return raw === 'true'; } })();
     cache.set(key, value);
     return value;
 }
-
-function setBooleanValue(key: StorageKey, value: boolean): void {
-    setValue(key, value);
-}
-
-// ============================================================
-// AGGREGATE ACCESS
-// ============================================================
 
 function getAllSettings(): Settings {
     return {
@@ -165,10 +97,8 @@ function getAllKeysList(): string[] {
     const keys: string[] = [];
     try {
         for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith(PREFIX)) {
-                keys.push(key.slice(PREFIX.length));
-            }
+            const k = localStorage.key(i);
+            if (k && k.startsWith(PREFIX)) keys.push(k.slice(PREFIX.length));
         }
     } catch {}
     return keys;
@@ -176,87 +106,41 @@ function getAllKeysList(): string[] {
 
 function getAllStoredValues(): Record<string, unknown> {
     const result: Record<string, unknown> = {};
-    for (const key of getAllKeysList()) {
-        result[key] = getValue(key as StorageKey);
-    }
+    for (const k of getAllKeysList()) result[k] = getValue(k as StorageKey);
     return result;
 }
 
-// ============================================================
-// RESET / CLEAR / HAS
-// ============================================================
-
 function resetToDefaults(): void {
-    for (const [key, value] of Object.entries(DEFAULTS)) {
-        setValue(key as StorageKey, value);
-    }
-    logDebug('Reset to defaults');
+    for (const [k, v] of Object.entries(DEFAULTS)) setValue(k as StorageKey, v);
 }
 
 function clearAllStorage(): void {
-    const keys: StorageKey[] = [
+    for (const k of [
         'hideStories', 'hideSferum', 'replaceTitle', 'hidePhone',
         'blockAnalytics', 'showCrown', 'showMetadata', 'replaceMax',
         'language', 'logView', 'fontFamily', 'chatTags', 'templates',
-    ];
-    for (const key of keys) {
-        removeValue(key);
-    }
-    logDebug('All keys cleared');
+    ] as StorageKey[]) removeValue(k);
 }
 
 function hasValue(key: StorageKey): boolean {
     if (cache.has(key)) return cache.get(key) !== null;
-    return readRaw(key) !== null;
+    try { return localStorage.getItem(PREFIX + key) !== null; } catch { return false; }
 }
 
-// ============================================================
-// PUBLIC API
-// ============================================================
-
 export const storage = {
-    /** Enable debug logging of storage operations. */
-    setDebug(enabled: boolean): void {
-        debugMode = enabled;
-    },
-
-    /** Read a value (cached). Returns null if missing or unparsable. */
+    setDebug(v: boolean): void { debugMode = v; },
     get: getValue,
-
-    /** Write a value (updates cache + localStorage). */
     set: setValue,
-
-    /** Remove a value (updates cache + localStorage). */
     remove: removeValue,
-
-    /** Read a boolean value with default fallback. */
     getBoolean: getBooleanValue,
-
-    /** Write a boolean value. */
-    setBoolean: setBooleanValue,
-
-    /** Snapshot of all known settings as a typed object. */
+    setBoolean: setValue,
     getAll: getAllSettings,
-
-    /** Reset all settings to defaults. */
     resetToDefaults,
-
-    /** Remove all kmod_* keys (including chatTags, templates, fontFamily). */
     clearAll: clearAllStorage,
-
-    /** True if the key exists in cache or localStorage. */
     has: hasValue,
-
-    /** List of kmod_* keys (without prefix). */
     getAllKeys: getAllKeysList,
-
-    /** Map of every kmod_* key to its parsed value. */
     getAllValues: getAllStoredValues,
-
-    /** Drop the whole in-memory cache (rarely needed). */
-    invalidateCache(): void {
-        cache.clear();
-    },
+    invalidateCache(): void { cache.clear(); },
 };
 
 export { DEFAULTS as STORAGE_DEFAULTS };

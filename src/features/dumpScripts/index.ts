@@ -1,29 +1,12 @@
 /*
 * @author: potemk.in
-* @brief: Dump all <script> tags on the page into a beautified ZIP.
-* @desc: Pure function — no side effects on import. Loads beautify + JSZip
-*       from CDN lazily on first call, caches the promise so concurrent calls
-*       share the same load. Global window.__kmax_dump_scripts is set once in
-*       main.ts → setupGlobalAPI (not here).
+* @brief: Dump all <script> tags into a beautified ZIP.
+* @desc: Lazy-loads beautify + JSZip from CDN. Caches promises.
 */
 
 import { logger } from '../../core/logger';
 
-// ============================================================
-// TYPES
-// ============================================================
-
-interface ScriptInfo {
-    src: string | null;
-    content: string;
-    type: string;
-    isInline: boolean;
-    index: number;
-}
-
-// ============================================================
-// LIBRARY LOADING (cached promises)
-// ============================================================
+interface ScriptInfo { src: string | null; content: string; type: string; isInline: boolean; index: number; }
 
 const BEAUTIFY_URLS = [
     'https://cdnjs.cloudflare.com/ajax/libs/js-beautify/1.14.11/beautify.min.js',
@@ -32,117 +15,76 @@ const BEAUTIFY_URLS = [
 ];
 const JSZIP_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
 
-let beautifyPromise: Promise<void> | null = null;
-let jszipPromise: Promise<void> | null = null;
+let beautifyP: Promise<void> | null = null;
+let jszipP: Promise<void> | null = null;
 
 function loadScript(src: string): Promise<void> {
-    return new Promise((resolve, reject) => {
+    return new Promise((res, rej) => {
         const el = document.createElement('script');
         el.src = src;
-        el.onload = () => resolve();
-        el.onerror = () => reject(new Error(`Failed to load: ${src}`));
+        el.onload = () => res();
+        el.onerror = () => rej(new Error(`Failed to load: ${src}`));
         document.head.appendChild(el);
     });
 }
 
 function ensureBeautify(): Promise<void> {
-    if (!beautifyPromise) {
-        beautifyPromise = (async () => {
-            for (const url of BEAUTIFY_URLS) {
-                await loadScript(url);
-            }
-        })().catch((error) => {
-            logger.error('Failed to load beautify:', error);
-            beautifyPromise = null;
-            throw error;
-        });
+    if (!beautifyP) {
+        beautifyP = (async () => { for (const u of BEAUTIFY_URLS) await loadScript(u); })()
+            .catch(e => { logger.error('Failed to load beautify:', e); beautifyP = null; throw e; });
     }
-    return beautifyPromise;
+    return beautifyP;
 }
 
 function ensureJSZip(): Promise<void> {
-    if (!jszipPromise) {
-        jszipPromise = loadScript(JSZIP_URL).catch((error) => {
-            logger.error('Failed to load JSZip:', error);
-            jszipPromise = null;
-            throw error;
-        });
+    if (!jszipP) {
+        jszipP = loadScript(JSZIP_URL).catch(e => { logger.error('Failed to load JSZip:', e); jszipP = null; throw e; });
     }
-    return jszipPromise;
+    return jszipP;
 }
 
-// ============================================================
-// SCRIPT COLLECTION
-// ============================================================
-
-function collectScripts(): ScriptInfo[] {
-    const scripts: ScriptInfo[] = [];
-    const elements = document.querySelectorAll('script');
-
-    elements.forEach((el, index) => {
+function collect(): ScriptInfo[] {
+    const r: ScriptInfo[] = [];
+    document.querySelectorAll('script').forEach((el, i) => {
         const src = el.src || null;
         const isInline = !src;
-        scripts.push({
-            src,
-            content: isInline ? el.textContent || '' : '',
-            type: el.type || 'text/javascript',
-            isInline,
-            index,
-        });
+        r.push({ src, content: isInline ? el.textContent || '' : '', type: el.type || 'text/javascript', isInline, index: i });
     });
-
-    return scripts;
+    return r;
 }
 
-async function fetchExternalScript(src: string): Promise<string> {
+async function fetchExt(src: string): Promise<string> {
     try {
-        const response = await fetch(src, { cache: 'force-cache' });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.text();
-    } catch (error) {
-        logger.warn(`Failed to fetch script: ${src}`, error);
-        return `// Failed to fetch: ${src}\n// Error: ${error}`;
+        const r = await fetch(src, { cache: 'force-cache' });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return await r.text();
+    } catch (e) {
+        logger.warn(`Failed to fetch script: ${src}`, e);
+        return `// Failed to fetch: ${src}\n// Error: ${e}`;
     }
 }
 
-// ============================================================
-// BEAUTIFY
-// ============================================================
-
-interface BeautifyWindow extends Window {
-    js_beautify?: (code: string, options?: Record<string, unknown>) => string;
-    beautify?: (code: string) => string;
+interface BWin extends Window {
+    js_beautify?: (c: string, o?: Record<string, unknown>) => string;
+    beautify?: (c: string) => string;
 }
 
-function beautifyCode(content: string): string {
-    const w = window as BeautifyWindow;
+function beautify(c: string): string {
+    const w = window as BWin;
     try {
         if (typeof w.js_beautify === 'function') {
-            return w.js_beautify(content, {
-                indent_size: 2,
-                indent_char: ' ',
-                preserve_newlines: true,
-                max_preserve_newlines: 2,
-                wrap_line_length: 120,
-            });
+            return w.js_beautify(c, { indent_size: 2, indent_char: ' ', preserve_newlines: true, max_preserve_newlines: 2, wrap_line_length: 120 });
         }
-        if (typeof w.beautify === 'function') {
-            return w.beautify(content);
-        }
-        return content;
-    } catch (error) {
-        logger.warn('Beautify failed', error);
-        return content;
+        if (typeof w.beautify === 'function') return w.beautify(c);
+        return c;
+    } catch (e) {
+        logger.warn('Beautify failed', e);
+        return c;
     }
 }
-
-// ============================================================
-// MAIN
-// ============================================================
 
 export async function dumpScripts(): Promise<void> {
     logger.info('🔍 Starting script dump...');
-
     try {
         await ensureBeautify();
         await ensureJSZip();
@@ -150,70 +92,51 @@ export async function dumpScripts(): Promise<void> {
         const JSZip = (window as any).JSZip;
         if (!JSZip) throw new Error('JSZip library not loaded');
 
-        const scriptInfos = collectScripts();
-        logger.info(`📦 Found ${scriptInfos.length} script tags`);
-
+        const infos = collect();
+        logger.info(`📦 Found ${infos.length} script tags`);
         const zip = new JSZip();
 
-        // Inline scripts
-        const inlineScripts = scriptInfos.filter((s) => s.isInline);
-        for (const s of inlineScripts) {
-            if (s.content.trim()) {
-                const name = `inline_${String(s.index).padStart(3, '0')}.js`;
-                zip.file(name, beautifyCode(s.content));
-            }
+        const inlines = infos.filter(s => s.isInline);
+        for (const s of inlines) {
+            if (s.content.trim()) zip.file(`inline_${String(s.index).padStart(3, '0')}.js`, beautify(s.content));
         }
 
-        // External scripts
-        const externalScripts = scriptInfos.filter((s) => !s.isInline && s.src);
-        logger.info(`📡 Fetching ${externalScripts.length} external scripts...`);
-
-        for (const s of externalScripts) {
+        const externals = infos.filter(s => !s.isInline && s.src);
+        logger.info(`📡 Fetching ${externals.length} external scripts...`);
+        for (const s of externals) {
             if (!s.src) continue;
-            const content = await fetchExternalScript(s.src);
+            const content = await fetchExt(s.src);
             const url = new URL(s.src, window.location.href);
             const parts = url.pathname.split('/');
             const filename = parts[parts.length - 1] || 'script.js';
-            zip.file(`external_${filename}`, beautifyCode(content));
+            zip.file(`external_${filename}`, beautify(content));
         }
 
-        // Info file
-        const info = [
-            '// Page Info',
-            '// =========',
+        const infoTxt = [
+            '// Page Info', '// =========',
             `// URL: ${window.location.href}`,
             `// Title: ${document.title}`,
             `// Timestamp: ${new Date().toISOString()}`,
-            `// Total Scripts: ${scriptInfos.length}`,
-            `// Inline: ${inlineScripts.length}`,
-            `// External: ${externalScripts.length}`,
-            '',
-            '// SCRIPT LIST:',
-            ...scriptInfos.map((s, i) => {
-                const type = s.isInline ? 'inline' : 'external';
-                return `// [${i}] ${type}: ${s.src || 'N/A'}`;
-            }),
+            `// Total Scripts: ${infos.length}`,
+            `// Inline: ${inlines.length}`,
+            `// External: ${externals.length}`,
+            '', '// SCRIPT LIST:',
+            ...infos.map((s, i) => `// [${i}] ${s.isInline ? 'inline' : 'external'}: ${s.src || 'N/A'}`),
         ].join('\n');
-        zip.file('info.txt', info);
+        zip.file('info.txt', infoTxt);
 
-        // Generate + download
         logger.info('📦 Generating ZIP archive...');
-        const zipData = await zip.generateAsync({ type: 'arraybuffer' });
-
-        const blob = new Blob([zipData], { type: 'application/zip' });
+        const data = await zip.generateAsync({ type: 'arraybuffer' });
+        const blob = new Blob([data], { type: 'application/zip' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        const ts = new Date().toISOString().replace(/[:.]/g, '-');
-        a.download = `scripts_${ts}.zip`;
+        a.download = `scripts_${new Date().toISOString().replace(/[:.]/g, '-')}.zip`;
         a.href = url;
         a.click();
         URL.revokeObjectURL(url);
-
-        logger.info(
-            `✅ Archive downloaded: ${Object.keys(zip.files).length} files, ${(zipData.byteLength / 1024).toFixed(2)} KB`
-        );
-    } catch (error) {
-        logger.error('Script dump failed:', error);
+        logger.info(`✅ Archive downloaded: ${Object.keys(zip.files).length} files, ${(data.byteLength / 1024).toFixed(2)} KB`);
+    } catch (e) {
+        logger.error('Script dump failed:', e);
     }
 }
 

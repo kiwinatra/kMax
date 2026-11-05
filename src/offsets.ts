@@ -1,15 +1,8 @@
 /*
 * @author: potemk.in
 * @brief: Static config — selectors, texts, storage keys, tracer patterns, fonts.
-* @desc: Central source of truth for all hardcoded selectors and constants.
-*       Font entries now carry an optional `labelKey` (translation key in Locale)
-*       so settingsModal doesn't need to build it dynamically from the label.
-*       Kept `as const` for narrow literal types on the font values.
+* @desc: Single source of truth for hardcoded selectors and constants.
 */
-
-// ============================================================
-// OFFSETS
-// ============================================================
 
 export const OFFSETS = {
     classes: {
@@ -64,80 +57,34 @@ export const OFFSETS = {
         composerVoiceButton: '.btn.svelte-nwz8cp .button .content svg use[href="#icon_microphone"]',
         composerAttachButton: '.btn.svelte-nwz8cp .button .content svg use[href="#icon_attachment"]',
     },
-
-    texts: {
-        sferum: 'Войти в Cферум',
-        settings: 'Settings',
-        settingsRu: 'Настройки',
-    },
-
+    texts: { sferum: 'Войти в Cферум', settings: 'Settings', settingsRu: 'Настройки' },
     storage: {
         prefix: 'kmod_',
         keys: {
-            hideStories: 'hideStories',
-            hideSferum: 'hideSferum',
-            replaceTitle: 'replaceTitle',
-            hidePhone: 'hidePhone',
-            blockAnalytics: 'blockAnalytics',
-            showCrown: 'showCrown',
-            showMetadata: 'showMetadata',
-            replaceMax: 'replaceMax',
+            hideStories: 'hideStories', hideSferum: 'hideSferum',
+            replaceTitle: 'replaceTitle', hidePhone: 'hidePhone',
+            blockAnalytics: 'blockAnalytics', showCrown: 'showCrown',
+            showMetadata: 'showMetadata', replaceMax: 'replaceMax',
             language: 'language',
         },
     },
-
     tracer: {
         patterns: [
-            'apptracer',
-            'tracer',
-            'analytics',
-            'telemetry',
-            'sdk-api.apptracer.ru',
-            'crash_token',
-            'track_session',
-            'uploadBatch',
-            'uploadSession',
-            'uploadSessionInfo',
-            'setRunning',
-            'tracerMain',
-            'TracerSDK2',
-            't.instance',
-            'perf/upload',
+            'apptracer', 'tracer', 'analytics', 'telemetry',
+            'sdk-api.apptracer.ru', 'crash_token', 'track_session',
+            'uploadBatch', 'uploadSession', 'uploadSessionInfo',
+            'setRunning', 'tracerMain', 'TracerSDK2', 't.instance', 'perf/upload',
         ],
         storageKeys: ['device', 'session', 'user', 'uuid', 'id'],
         globalObjects: [
-            'TracerSDK2',
-            'tracerMain',
-            'instance',
-            'Tracer',
-            'tracer',
-            'at',
-            'ot',
-            'ct',
-            'mn',
-            'pte',
-            'Rte',
-            'vte',
-            'cne',
-            'Pre',
-            'vme',
-            'Wz',
-            'uploadSessionInfo',
-            'setRunning',
-            'lne',
-            'une',
-            'l',
-            'upload',
-            'pte',
+            'TracerSDK2', 'tracerMain', 'instance', 'Tracer', 'tracer',
+            'at', 'ot', 'ct', 'mn', 'pte', 'Rte', 'vte', 'cne', 'Pre',
+            'vme', 'Wz', 'uploadSessionInfo', 'setRunning', 'lne', 'une',
+            'l', 'upload', 'pte',
         ],
     },
-
     betaTesters: ['Тимоха', 'Тимофей Борин', 'Потемкин Александр', 'катяя', 'Екатерина Райхерт', 'саня потёмкин'],
 } as const;
-
-// ============================================================
-// FONTS
-// ============================================================
 
 export interface SystemFont {
     readonly value: string;
@@ -145,10 +92,7 @@ export interface SystemFont {
     readonly labelKey: string;
 }
 
-export interface GoogleFont {
-    readonly value: string;
-    readonly label: string;
-    readonly labelKey: string;
+export interface GoogleFont extends SystemFont {
     readonly url: string;
 }
 

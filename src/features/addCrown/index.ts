@@ -4,16 +4,11 @@
 * @desc: Appends small icons next to the nickname inside <span class="name">.
 *
 *       ── HOW TO EDIT ROLES ──────────────────────────────────────
-*       Fill ROLE_MAP below. Key   = nickname as it appears in DOM
-*                                   (case / ё / spaces are normalized).
+*       Fill ROLE_MAP below. Key = nickname as it appears in DOM
+*       (case / ё / spaces are normalized).
 *       Value = array of roles: 'dev' | 'bug' | 'heart'.
 *       'verified' is granted automatically to every OFFSETS.betaTesters
 *       match — don't add it here.
-*
-*       Example:
-*           'аня': ['heart'],
-*           'потемкин александр': ['dev'],
-*           'тимоха': ['bug', 'heart'],
 *       ────────────────────────────────────────────────────────────
 */
 
@@ -40,12 +35,11 @@ const ROLE_MAP: Record<string, Role[]> = {
 // CONSTANTS
 // ============================================================
 
-const MARK_ATTR = 'kmodCrown';
-const BADGE_CLASS = 'kmod-badge';
+const MARK = 'kmodCrown';
+const BADGE = 'kmod-badge';
 const STYLE_ID = 'kmod-crown-styles';
 const TOOLTIP_ID = 'kmod-badge-tooltip';
-const MAX_BETA_CACHE = 200;
-
+const BETA_CACHE_MAX = 200;
 const TOOLTIP_DELAY = 180;
 const TOOLTIP_OFFSET = 8;
 const RESCAN_INTERVAL = 1500;
@@ -54,26 +48,26 @@ type BadgeType = 'verified' | Role;
 
 const TOOLTIP_TEXTS: Record<BadgeType, string> = {
     verified: 'Верифицированный пользователь',
-    dev:      'Разработчик',
-    bug:      'Баг-хантер',
-    heart:    '<3',
+    dev: 'Разработчик',
+    bug: 'Баг-хантер',
+    heart: '<3',
 };
 
-const NAME_WRAPPER_SELECTORS = [
+const NAME_WRAPPERS = [
     'span.name.svelte-1riu5uh',
     'span.name.svelte-6bkz6t',
     'span.name',
 ];
 
-const NAME_TEXT_SELECTORS = [
+const NAME_TEXTS = [
     OFFSETS.classes.name,
     'span.text.svelte-1riu5uh',
     '.text.svelte-1riu5uh',
     'span.text',
 ];
 
-const COMBINED_TEXT_SELECTOR = NAME_TEXT_SELECTORS.join(',');
-const COMBINED_WRAPPER_SELECTOR = NAME_WRAPPER_SELECTORS.join(',');
+const COMBINED_TEXT = NAME_TEXTS.join(',');
+const COMBINED_WRAPPER = NAME_WRAPPERS.join(',');
 
 // ============================================================
 // STATE
@@ -89,11 +83,10 @@ let rescanTimer: number | null = null;
 
 function ensureStyles(): void {
     if (document.getElementById(STYLE_ID)) return;
-
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = `
-.${BADGE_CLASS} {
+    const s = document.createElement('style');
+    s.id = STYLE_ID;
+    s.textContent = `
+.${BADGE} {
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
@@ -107,21 +100,15 @@ function ensureStyles(): void {
     top: -0.08em;
     cursor: help;
 }
-.${BADGE_CLASS} svg {
-    display: block;
-    width: 16px;
-    height: 16px;
-}
-.${BADGE_CLASS}-verified { color: inherit; }
-.${BADGE_CLASS}-dev      { color: #a78bfa; }
-.${BADGE_CLASS}-bug      { color: #fb923c; }
-.${BADGE_CLASS}-heart    { color: #f472b6; }
-
+.${BADGE} svg { display: block; width: 16px; height: 16px; }
+.${BADGE}-verified { color: inherit; }
+.${BADGE}-dev { color: #a78bfa; }
+.${BADGE}-bug { color: #fb923c; }
+.${BADGE}-heart { color: #f472b6; }
 #${TOOLTIP_ID} {
     position: fixed;
     z-index: 2147483647;
     pointer-events: none;
-
     padding: 6px 10px;
     border-radius: 8px;
     background: rgba(15, 15, 25, 0.96);
@@ -131,18 +118,13 @@ function ensureStyles(): void {
     font-weight: 600;
     letter-spacing: 0.2px;
     white-space: nowrap;
-
     border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
-
     opacity: 0;
     transform: translateY(-3px);
     transition: opacity 0.15s ease, transform 0.15s ease;
 }
-#${TOOLTIP_ID}.kmod-tt-visible {
-    opacity: 1;
-    transform: translateY(0);
-}
+#${TOOLTIP_ID}.kmod-tt-visible { opacity: 1; transform: translateY(0); }
 #${TOOLTIP_ID}::after {
     content: '';
     position: absolute;
@@ -156,7 +138,7 @@ function ensureStyles(): void {
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 `;
-    document.head.appendChild(style);
+    document.head.appendChild(s);
 }
 
 function removeStyles(): void {
@@ -195,39 +177,29 @@ function showTooltip(badge: HTMLElement): void {
         if (!badge.isConnected) return;
         const rect = badge.getBoundingClientRect();
         const ttRect = el.getBoundingClientRect();
-
         let left = rect.left + rect.width / 2 - ttRect.width / 2;
         let top = rect.top - ttRect.height - TOOLTIP_OFFSET;
-
-        const margin = 6;
-        if (left < margin) left = margin;
-        if (left + ttRect.width > window.innerWidth - margin) {
-            left = window.innerWidth - ttRect.width - margin;
-        }
-        if (top < margin) top = rect.bottom + TOOLTIP_OFFSET;
-
+        const m = 6;
+        if (left < m) left = m;
+        if (left + ttRect.width > window.innerWidth - m) left = window.innerWidth - ttRect.width - m;
+        if (top < m) top = rect.bottom + TOOLTIP_OFFSET;
         el.style.left = `${Math.round(left)}px`;
-        el.style.top  = `${Math.round(top)}px`;
+        el.style.top = `${Math.round(top)}px`;
         el.classList.add('kmod-tt-visible');
     });
 }
 
 function hideTooltip(): void {
-    if (tooltipTimer !== null) {
-        clearTimeout(tooltipTimer);
-        tooltipTimer = null;
-    }
+    if (tooltipTimer !== null) { clearTimeout(tooltipTimer); tooltipTimer = null; }
     currentBadge = null;
     if (tooltipEl) tooltipEl.classList.remove('kmod-tt-visible');
 }
 
 function onPointerOver(e: Event): void {
-    const target = e.target as Element | null;
-    if (!target) return;
-    const badge = target.closest?.('.' + BADGE_CLASS) as HTMLElement | null;
-    if (!badge || !badge.dataset.kmodBadge) return;
-    if (badge === currentBadge) return;
-
+    const t = e.target as Element | null;
+    if (!t) return;
+    const badge = t.closest?.('.' + BADGE) as HTMLElement | null;
+    if (!badge || !badge.dataset.kmodBadge || badge === currentBadge) return;
     hideTooltip();
     currentBadge = badge;
     tooltipTimer = window.setTimeout(() => {
@@ -237,21 +209,19 @@ function onPointerOver(e: Event): void {
 }
 
 function onPointerOut(e: Event): void {
-    const target = e.target as Element | null;
-    if (!target) return;
-    const badge = target.closest?.('.' + BADGE_CLASS);
-    if (!badge) return;
-    if (badge === currentBadge) hideTooltip();
+    const t = e.target as Element | null;
+    if (!t) return;
+    if (t.closest?.('.' + BADGE) === currentBadge) hideTooltip();
 }
 
-function installTooltipDelegation(): void {
+function installTooltip(): void {
     document.addEventListener('mouseover', onPointerOver, true);
     document.addEventListener('mouseout', onPointerOut, true);
     window.addEventListener('scroll', hideTooltip, true);
     window.addEventListener('blur', hideTooltip);
 }
 
-function uninstallTooltipDelegation(): void {
+function uninstallTooltip(): void {
     document.removeEventListener('mouseover', onPointerOver, true);
     document.removeEventListener('mouseout', onPointerOut, true);
     window.removeEventListener('scroll', hideTooltip, true);
@@ -262,7 +232,7 @@ function uninstallTooltipDelegation(): void {
 // NORMALIZATION
 // ============================================================
 
-function normalizeName(name: string): string {
+function normalize(name: string): string {
     if (!name) return '';
     return name
         .toLowerCase()
@@ -271,21 +241,18 @@ function normalizeName(name: string): string {
         .trim();
 }
 
-function isBetaTester(name: string): boolean {
-    const trimmed = normalizeName(name);
-    if (!trimmed) return false;
-
-    const cached = betaCache.get(trimmed);
+function isBeta(name: string): boolean {
+    const n = normalize(name);
+    if (!n) return false;
+    const cached = betaCache.get(n);
     if (cached !== undefined) return cached;
-
-    const result = OFFSETS.betaTesters.some((tester) => {
-        const t = normalizeName(tester);
-        if (!t) return false;
-        return trimmed === t || trimmed.includes(t) || t.includes(trimmed);
+    const result = OFFSETS.betaTesters.some(t => {
+        const nt = normalize(t);
+        if (!nt) return false;
+        return n === nt || n.includes(nt) || nt.includes(n);
     });
-
-    if (betaCache.size >= MAX_BETA_CACHE) betaCache.clear();
-    betaCache.set(trimmed, result);
+    if (betaCache.size >= BETA_CACHE_MAX) betaCache.clear();
+    betaCache.set(n, result);
     return result;
 }
 
@@ -293,180 +260,149 @@ function isBetaTester(name: string): boolean {
 // BADGE FACTORIES
 // ============================================================
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+const NS = 'http://www.w3.org/2000/svg';
 
 function makeRoot(type: BadgeType): HTMLElement {
     const i = document.createElement('i');
-    i.className = `icon svelte-i2tuez ${BADGE_CLASS} ${BADGE_CLASS}-${type}`;
+    i.className = `icon svelte-i2tuez ${BADGE} ${BADGE}-${type}`;
     i.dataset.kmodBadge = type;
     return i;
 }
 
-function makeSvg(viewBox: string): SVGSVGElement {
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('viewBox', viewBox);
-    svg.setAttribute('width', '16');
-    svg.setAttribute('height', '16');
-    return svg;
+function svg(viewBox: string): SVGSVGElement {
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('aria-hidden', 'true');
+    s.setAttribute('viewBox', viewBox);
+    s.setAttribute('width', '16');
+    s.setAttribute('height', '16');
+    return s;
 }
 
-function createVerifiedBadge(): HTMLElement {
+function createVerified(): HTMLElement {
     const i = makeRoot('verified');
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('width', '16');
-    svg.setAttribute('height', '16');
-    const use = document.createElementNS(SVG_NS, 'use');
+    const s = svg('0 0 16 16');
+    const use = document.createElementNS(NS, 'use');
     use.setAttribute('href', '#icon_verification_mini_themed');
-    svg.appendChild(use);
-    i.appendChild(svg);
+    s.appendChild(use);
+    i.appendChild(s);
     return i;
 }
 
-function createDevBadge(): HTMLElement {
+function createDev(): HTMLElement {
     const i = makeRoot('dev');
-    const svg = makeSvg('0 0 16 16');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '1.8');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
+    const s = svg('0 0 16 16');
+    s.setAttribute('fill', 'none');
+    s.setAttribute('stroke', 'currentColor');
+    s.setAttribute('stroke-width', '1.8');
+    s.setAttribute('stroke-linecap', 'round');
+    s.setAttribute('stroke-linejoin', 'round');
     for (const d of ['M5.5 5L2.5 8L5.5 11', 'M10.5 5L13.5 8L10.5 11', 'M9 3.5L7 12.5']) {
-        const p = document.createElementNS(SVG_NS, 'path');
+        const p = document.createElementNS(NS, 'path');
         p.setAttribute('d', d);
-        svg.appendChild(p);
+        s.appendChild(p);
     }
-    i.appendChild(svg);
+    i.appendChild(s);
     return i;
 }
 
-function createBugBadge(): HTMLElement {
+function createBug(): HTMLElement {
     const i = makeRoot('bug');
-    const svg = makeSvg('0 0 16 16');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '1.5');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-
-    const ellipse = document.createElementNS(SVG_NS, 'ellipse');
-    ellipse.setAttribute('cx', '8');
-    ellipse.setAttribute('cy', '9.5');
-    ellipse.setAttribute('rx', '3');
-    ellipse.setAttribute('ry', '3.5');
-    svg.appendChild(ellipse);
-
-    for (const d of [
-        'M8 6V3.5', 'M6 3.5L7 5', 'M10 3.5L9 5',
-        'M5 8L2.5 7.5', 'M5 10.5L2.5 11.5',
-        'M11 8L13.5 7.5', 'M11 10.5L13.5 11.5',
-    ]) {
-        const p = document.createElementNS(SVG_NS, 'path');
+    const s = svg('0 0 16 16');
+    s.setAttribute('fill', 'none');
+    s.setAttribute('stroke', 'currentColor');
+    s.setAttribute('stroke-width', '1.5');
+    s.setAttribute('stroke-linecap', 'round');
+    s.setAttribute('stroke-linejoin', 'round');
+    const el = document.createElementNS(NS, 'ellipse');
+    el.setAttribute('cx', '8');
+    el.setAttribute('cy', '9.5');
+    el.setAttribute('rx', '3');
+    el.setAttribute('ry', '3.5');
+    s.appendChild(el);
+    for (const d of ['M8 6V3.5', 'M6 3.5L7 5', 'M10 3.5L9 5', 'M5 8L2.5 7.5', 'M5 10.5L2.5 11.5', 'M11 8L13.5 7.5', 'M11 10.5L13.5 11.5']) {
+        const p = document.createElementNS(NS, 'path');
         p.setAttribute('d', d);
-        svg.appendChild(p);
+        s.appendChild(p);
     }
-    i.appendChild(svg);
+    i.appendChild(s);
     return i;
 }
 
-/** Heart badge — filled heart, pink. */
-function createHeartBadge(): HTMLElement {
+function createHeart(): HTMLElement {
     const i = makeRoot('heart');
-    const svg = makeSvg('0 0 24 24');
-    svg.setAttribute('fill', 'currentColor');
-    svg.setAttribute('stroke', 'none');
-
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute(
-        'd',
-        'M12 21s-7.5-4.9-9.5-9.2C.9 8.7 2.8 5 6.3 5c2 0 3.5 1.1 4.7 2.6C12.2 6.1 13.7 5 15.7 5c3.5 0 5.4 3.7 3.8 6.8C19.5 16.1 12 21 12 21z'
-    );
-    svg.appendChild(path);
-    i.appendChild(svg);
+    const s = svg('0 0 24 24');
+    s.setAttribute('fill', 'currentColor');
+    s.setAttribute('stroke', 'none');
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', 'M12 21s-7.5-4.9-9.5-9.2C.9 8.7 2.8 5 6.3 5c2 0 3.5 1.1 4.7 2.6C12.2 6.1 13.7 5 15.7 5c3.5 0 5.4 3.7 3.8 6.8C19.5 16.1 12 21 12 21z');
+    s.appendChild(p);
+    i.appendChild(s);
     return i;
 }
 
 function createBadge(type: BadgeType): HTMLElement {
-    if (type === 'verified') return createVerifiedBadge();
-    if (type === 'dev')      return createDevBadge();
-    if (type === 'bug')      return createBugBadge();
-    return createHeartBadge();
+    if (type === 'verified') return createVerified();
+    if (type === 'dev') return createDev();
+    if (type === 'bug') return createBug();
+    return createHeart();
 }
 
 // ============================================================
 // LOOKUP
 // ============================================================
 
-function findNameWrapper(el: Element | null): HTMLElement | null {
+function findWrapper(el: Element | null): HTMLElement | null {
     if (!el) return null;
-    for (const sel of NAME_WRAPPER_SELECTORS) {
-        try { if (el.matches(sel)) return el as HTMLElement; } catch {}
+    for (const s of NAME_WRAPPERS) {
+        try { if (el.matches(s)) return el as HTMLElement; } catch {}
     }
-    for (const sel of NAME_WRAPPER_SELECTORS) {
-        try {
-            const w = el.closest(sel);
-            if (w) return w as HTMLElement;
-        } catch {}
+    for (const s of NAME_WRAPPERS) {
+        try { const w = el.closest(s); if (w) return w as HTMLElement; } catch {}
     }
     return null;
 }
 
-function getNameText(nameWrapper: HTMLElement): string {
-    for (const sel of NAME_TEXT_SELECTORS) {
-        const textEl = nameWrapper.querySelector(sel);
-        if (textEl) {
-            const t = (textEl.textContent || '').trim();
+function getText(w: HTMLElement): string {
+    for (const s of NAME_TEXTS) {
+        const el = w.querySelector(s);
+        if (el) {
+            const t = (el.textContent || '').trim();
             if (t) return t;
         }
     }
-    return (nameWrapper.textContent || '').trim();
+    return (w.textContent || '').trim();
 }
 
 // ============================================================
 // SYNC
 // ============================================================
 
-function syncWrapper(nameWrapper: HTMLElement): boolean {
-    const name = getNameText(nameWrapper);
+function sync(w: HTMLElement): boolean {
+    const name = getText(w);
     if (!name) return false;
-
-    const normalized = normalizeName(name);
-    const isBeta = isBetaTester(name);
-    const roles: Role[] = isBeta ? (ROLE_MAP[normalized] || []) : [];
+    const norm = normalize(name);
+    const beta = isBeta(name);
+    const roles: Role[] = beta ? (ROLE_MAP[norm] || []) : [];
 
     const expected: BadgeType[] = [];
-    if (isBeta) expected.push('verified');
+    if (beta) expected.push('verified');
     for (const r of roles) expected.push(r);
 
-    const nativeIcon = nameWrapper.querySelector(
-        'i.icon.svelte-i2tuez:not(.' + BADGE_CLASS + ')'
-    );
+    const nativeIcon = w.querySelector('i.icon.svelte-i2tuez:not(.' + BADGE + ')');
     if (nativeIcon) {
         const i = expected.indexOf('verified');
         if (i >= 0) expected.splice(i, 1);
     }
 
-    const presentList = Array.from(
-        nameWrapper.querySelectorAll<HTMLElement>('.' + BADGE_CLASS)
-    ).map((el) => el.dataset.kmodBadge || '');
+    const present = Array.from(w.querySelectorAll<HTMLElement>('.' + BADGE)).map(el => el.dataset.kmodBadge || '');
+    const needRebuild = present.length !== expected.length || present.some((t, i) => t !== expected[i]);
+    if (!needRebuild) return false;
 
-    const needsRebuild =
-        presentList.length !== expected.length ||
-        presentList.some((t, i) => t !== expected[i]);
+    w.querySelectorAll('.' + BADGE).forEach(el => el.remove());
+    for (const t of expected) w.appendChild(createBadge(t));
 
-    if (!needsRebuild) return false;
-
-    nameWrapper.querySelectorAll('.' + BADGE_CLASS).forEach((el) => el.remove());
-    for (const t of expected) {
-        nameWrapper.appendChild(createBadge(t));
-    }
-
-    if (expected.length > 0) {
-        nameWrapper.dataset[MARK_ATTR] = 'true';
-    } else {
-        delete nameWrapper.dataset[MARK_ATTR];
-    }
+    if (expected.length > 0) w.dataset[MARK] = 'true';
+    else delete w.dataset[MARK];
     return true;
 }
 
@@ -475,96 +411,74 @@ function syncWrapper(nameWrapper: HTMLElement): boolean {
 // ============================================================
 
 function processBatch(batch?: ObserverBatch): number {
-    let processed = 0;
+    let count = 0;
     const seen = new WeakSet<HTMLElement>();
 
-    const handle = (wrapper: HTMLElement | null): void => {
-        if (!wrapper || seen.has(wrapper)) return;
-        seen.add(wrapper);
-        if (syncWrapper(wrapper)) processed++;
+    const handle = (w: HTMLElement | null): void => {
+        if (!w || seen.has(w)) return;
+        seen.add(w);
+        if (sync(w)) count++;
     };
 
     if (batch) {
         for (const node of batch.addedNodes) {
             if (node instanceof Element) {
-                handle(findNameWrapper(node));
-
-                node.querySelectorAll<HTMLElement>(COMBINED_TEXT_SELECTOR)
-                    .forEach((el) => handle(findNameWrapper(el)));
-
-                node.querySelectorAll<HTMLElement>(COMBINED_WRAPPER_SELECTOR)
-                    .forEach(handle);
+                handle(findWrapper(node));
+                node.querySelectorAll<HTMLElement>(COMBINED_TEXT).forEach(el => handle(findWrapper(el)));
+                node.querySelectorAll<HTMLElement>(COMBINED_WRAPPER).forEach(handle);
             } else if (node.nodeType === Node.TEXT_NODE) {
-                const parent = (node as Text).parentElement;
-                if (!parent) continue;
-                if (parent.matches(COMBINED_TEXT_SELECTOR)) {
-                    handle(findNameWrapper(parent));
-                } else if (parent.matches(COMBINED_WRAPPER_SELECTOR)) {
-                    handle(parent as HTMLElement);
-                }
+                const p = (node as Text).parentElement;
+                if (!p) continue;
+                if (p.matches(COMBINED_TEXT)) handle(findWrapper(p));
+                else if (p.matches(COMBINED_WRAPPER)) handle(p as HTMLElement);
             }
         }
-
         for (const node of batch.characterDataNodes) {
-            const parent = (node as Node).parentElement;
-            if (!parent) continue;
-            if (parent.matches(COMBINED_TEXT_SELECTOR)) {
-                handle(findNameWrapper(parent));
-            } else if (parent.matches(COMBINED_WRAPPER_SELECTOR)) {
-                handle(parent as HTMLElement);
-            }
+            const p = (node as Node).parentElement;
+            if (!p) continue;
+            if (p.matches(COMBINED_TEXT)) handle(findWrapper(p));
+            else if (p.matches(COMBINED_WRAPPER)) handle(p as HTMLElement);
         }
-
         for (const el of batch.attributeNodes) {
             if (!(el instanceof Element)) continue;
-            if (el.matches(COMBINED_TEXT_SELECTOR)) {
-                handle(findNameWrapper(el));
-            } else if (el.matches(COMBINED_WRAPPER_SELECTOR)) {
-                handle(el as HTMLElement);
-            }
+            if (el.matches(COMBINED_TEXT)) handle(findWrapper(el));
+            else if (el.matches(COMBINED_WRAPPER)) handle(el as HTMLElement);
         }
     } else {
-        for (const sel of NAME_WRAPPER_SELECTORS) {
-            qsa<HTMLElement>(sel).forEach(handle);
-        }
+        for (const s of NAME_WRAPPERS) qsa<HTMLElement>(s).forEach(handle);
     }
-
-    return processed;
+    return count;
 }
 
 function fullRescan(): number {
-    let processed = 0;
+    let count = 0;
     const seen = new WeakSet<HTMLElement>();
-    for (const sel of NAME_WRAPPER_SELECTORS) {
-        qsa<HTMLElement>(sel).forEach((w) => {
+    for (const s of NAME_WRAPPERS) {
+        qsa<HTMLElement>(s).forEach(w => {
             if (seen.has(w)) return;
             seen.add(w);
-            if (syncWrapper(w)) processed++;
+            if (sync(w)) count++;
         });
     }
-    return processed;
+    return count;
 }
 
 // ============================================================
 // AUTO-RESCAN
 // ============================================================
 
-function startAutoRescan(): void {
+function startRescan(): void {
     if (rescanTimer !== null) return;
     rescanTimer = window.setInterval(() => {
         if (!isEnabled) return;
         if (document.visibilityState !== 'visible') return;
         if (!storage.getBoolean('showCrown')) return;
-        try {
-            fullRescan();
-        } catch (e) {
-            logger.error('Auto-rescan failed:', e);
-        }
+        try { fullRescan(); } catch (e) { logger.error('Auto-rescan failed:', e); }
     }, RESCAN_INTERVAL);
     logger.debug(`🔄 Auto-rescan started (every ${RESCAN_INTERVAL}ms)`);
 }
 
-function stopAutoRescan(): void {
+function stopRescan(): void {
     if (rescanTimer === null) return;
     clearInterval(rescanTimer);
     rescanTimer = null;
@@ -575,16 +489,13 @@ function stopAutoRescan(): void {
 // REMOVE
 // ============================================================
 
-function removeAllMarks(): void {
+function removeAll(): void {
     hideTooltip();
-    for (const sel of NAME_WRAPPER_SELECTORS) {
-        const wrappers = qsa<HTMLElement>(sel);
-        for (const w of wrappers) {
-            const had = w.querySelector('.' + BADGE_CLASS);
-            const marked = w.dataset[MARK_ATTR] === 'true';
-            if (!had && !marked) continue;
-            w.querySelectorAll('.' + BADGE_CLASS).forEach((n) => n.remove());
-            delete w.dataset[MARK_ATTR];
+    for (const s of NAME_WRAPPERS) {
+        for (const w of qsa<HTMLElement>(s)) {
+            if (!w.querySelector('.' + BADGE) && w.dataset[MARK] !== 'true') continue;
+            w.querySelectorAll('.' + BADGE).forEach(n => n.remove());
+            delete w.dataset[MARK];
         }
     }
 }
@@ -594,46 +505,37 @@ function removeAllMarks(): void {
 // ============================================================
 
 export function apply(batch?: ObserverBatch): void {
-    if (!storage.getBoolean('showCrown')) {
-        removeAllMarks();
-        return;
-    }
-
-    const processed = processBatch(batch);
-    if (processed > 0) {
-        logger.debug(`✅ Synced badges on ${processed} name node(s)`);
-    }
+    if (!storage.getBoolean('showCrown')) { removeAll(); return; }
+    const count = processBatch(batch);
+    if (count > 0) logger.debug(`✅ Synced badges on ${count} name node(s)`);
 }
 
 export function enable(): void {
     if (isEnabled) return;
     isEnabled = true;
     ensureStyles();
-    installTooltipDelegation();
+    installTooltip();
     logger.info('✅ Badges enabled');
     apply();
-    startAutoRescan();
+    startRescan();
 }
 
 export function disable(): void {
     if (!isEnabled) return;
     isEnabled = false;
-    stopAutoRescan();
-    uninstallTooltipDelegation();
-    removeAllMarks();
+    stopRescan();
+    uninstallTooltip();
+    removeAll();
     removeStyles();
     betaCache.clear();
     logger.info('✅ Badges disabled');
 }
 
 export function toggle(): boolean {
-    const newState = !storage.getBoolean('showCrown');
-    storage.setBoolean('showCrown', newState);
-    if (newState) enable();
-    else disable();
-    return newState;
+    const next = !storage.getBoolean('showCrown');
+    storage.setBoolean('showCrown', next);
+    next ? enable() : disable();
+    return next;
 }
 
-export function isFeatureEnabled(): boolean {
-    return isEnabled;
-}
+export function isFeatureEnabled(): boolean { return isEnabled; }
