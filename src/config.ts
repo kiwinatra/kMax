@@ -7,7 +7,7 @@ import { OFFSETS } from './offsets';
 
 export const CONFIG = {
     name: 'kMax Mod',
-    version: '1.6',
+    version: '1.6.1',
     author: 'kiwinatra потемкин короче',
     site: 'max.ru',
 } as const;
