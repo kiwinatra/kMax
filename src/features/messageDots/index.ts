@@ -2,10 +2,10 @@
 * @author: potemk.in
 * @brief: Chess.com-style move evaluation badge next to every message (Rated Chats).
 * @desc: Incoming → badge on the right of the bubble. Outgoing → badge on the left.
-*       Every message gets a deterministic rating (Brilliant / Great / Best /
-*       Good / Book / Inaccuracy / Mistake / Blunder) derived from a stable key
-*       (message id → bubble id → text), cached in a persistent Map so the
-*       rating survives element re-renders (Svelte re-mount, virtual list, etc.).
+*       Rating is a pure weighted random pick (any text can get any rating,
+*       including "!!" on a single "u"), but the seed is derived from a stable
+*       message key, so the rating stays the same across element re-renders.
+*       Cached in a persistent Map so it survives Svelte re-mount / virtual list.
 */
 
 import { logger } from '../../core/logger';
@@ -62,28 +62,38 @@ function ensureStyles(): void {
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
-    width: 20px;
-    height: 20px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-family: 'JetBrains Mono', ui-monospace, monospace;
-    font-size: 10px;
-    font-weight: 800;
+    font-size: 13px;
+    font-weight: 900;
     line-height: 1;
     letter-spacing: -0.5px;
     user-select: none;
     pointer-events: auto;
     cursor: help;
-    z-index: 5;
+    z-index: 10;
+    border: 2px solid rgba(255,255,255,0.85);
     box-shadow:
-        0 1px 3px rgba(0,0,0,0.35),
-        inset 0 0 0 1px rgba(255,255,255,0.15);
-    animation: kmod-msg-dot-pop 140ms ease-out;
+        0 2px 8px rgba(0,0,0,0.45),
+        0 0 0 1px rgba(0,0,0,0.15),
+        inset 0 0 0 1px rgba(255,255,255,0.25);
+    animation: kmod-msg-dot-pop 160ms ease-out;
+    transition: transform 120ms ease, box-shadow 120ms ease;
 }
-.${DOT_CLASS}--in  { right: -26px; }
-.${DOT_CLASS}--out { left:  -26px; }
+.${DOT_CLASS}--in  { right: -34px; }
+.${DOT_CLASS}--out { left:  -34px; }
+.${DOT_CLASS}:hover {
+    transform: translateY(-50%) scale(1.15);
+    box-shadow:
+        0 3px 12px rgba(0,0,0,0.55),
+        0 0 0 2px rgba(255,255,255,0.6),
+        inset 0 0 0 1px rgba(255,255,255,0.3);
+}
 @keyframes kmod-msg-dot-pop {
     from { transform: translateY(-50%) scale(0.55); opacity: 0; }
     to   { transform: translateY(-50%) scale(1);    opacity: 1; }
@@ -105,6 +115,9 @@ function hashString(s: string): number {
     return h >>> 0;
 }
 
+// Чистый взвешенный рандом: любой текст может получить любую оценку,
+// включая "!!" на одном "u". Детерминированность сохраняется — seed
+// приходит от стабильного ключа, поэтому при перерендере оценка та же.
 function pickRating(seed: number): Rating {
     let x = seed % TOTAL_WEIGHT;
     for (const r of RATINGS) {
@@ -135,7 +148,7 @@ function getStableKey(msg: HTMLElement): string | null {
             if (v) return `b:${v}`;
         }
     }
-    // 3. ID на ближайшем контейнере (виртуальный список и т.п.)
+    // 3. ID на ближайшем контейнере
     const row = msg.closest('[data-message-id], [data-msg-id]');
     if (row) {
         for (const a of ID_ATTRS) {
@@ -147,7 +160,6 @@ function getStableKey(msg: HTMLElement): string | null {
 }
 
 function textKey(msg: HTMLElement): string {
-    // Фолбэк: направление + текст. Стабильно, пока не меняется сам текст.
     const text = (msg.textContent ?? '').trim();
     return `t:${isOutgoing(msg) ? 'o' : 'i'}:${text}`;
 }
@@ -161,10 +173,8 @@ function ratingFor(msg: HTMLElement): Rating {
     r = ratingCache.get(key);
 
     if (!r) {
-        // Детерминированно от ключа, никакого Math.random()
         r = pickRating(hashString(key));
 
-        // Простая эвикция, чтобы Map не рос бесконечно
         if (ratingCache.size >= MAX_CACHE) {
             const first = ratingCache.keys().next().value;
             if (first !== undefined) ratingCache.delete(first);
@@ -197,7 +207,7 @@ function applyToMessage(msg: HTMLElement): boolean {
     dot.dataset.kmodRating = rating.id;
     dot.style.background = rating.bg;
     dot.style.color = rating.color;
-    if (rating.id === 'book') dot.style.fontSize = '11px';
+    if (rating.id === 'book') dot.style.fontSize = '15px';
 
     msg.appendChild(dot);
     return true;
