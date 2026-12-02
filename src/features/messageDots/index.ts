@@ -34,13 +34,13 @@ type Rating = {
 // Палитра и символы как у оценок ходов на chess.com
 const RATINGS: Rating[] = [
     { id: 'brilliant',  symbol: '!!', label: 'Блестяще',   color: '#ffffff', bg: '#1baca6', weight:  3 },
-    { id: 'great',      symbol: '!',  label: 'Отлично',    color: '#ffffff', bg: '#5b8baf', weight:  7 },
-    { id: 'best',       symbol: '★',  label: 'Лучший',     color: '#ffffff', bg: '#81b64c', weight: 25 },
-    { id: 'good',       symbol: '✓',  label: 'Хорошо',     color: '#ffffff', bg: '#95bb4a', weight: 30 },
+    { id: 'great',      symbol: '!',  label: 'Отлично',    color: '#ffffff', bg: '#5b8baf', weight:  16 },
+    { id: 'best',       symbol: '★',  label: 'Лучший',     color: '#ffffff', bg: '#81b64c', weight: 15 },
+    { id: 'good',       symbol: '✓',  label: 'Хорошо',     color: '#ffffff', bg: '#95bb4a', weight: 15 },
     { id: 'book',       symbol: '📖', label: 'Дебют',      color: '#ffffff', bg: '#a88865', weight:  5 },
-    { id: 'inaccuracy', symbol: '?!', label: 'Неточность', color: '#0f172a', bg: '#f7c631', weight: 15 },
-    { id: 'mistake',    symbol: '?',  label: 'Ошибка',     color: '#0f172a', bg: '#e58f2a', weight: 10 },
-    { id: 'blunder',    symbol: '??', label: 'Зевок',      color: '#ffffff', bg: '#ca3431', weight:  5 },
+    { id: 'inaccuracy', symbol: '?!', label: 'Неточность', color: '#0f172a', bg: '#f7c631', weight: 10 },
+    { id: 'mistake',    symbol: '?',  label: 'Ошибка',     color: '#0f172a', bg: '#e58f2a', weight: 15 },
+    { id: 'blunder',    symbol: '??', label: 'Зевок',      color: '#ffffff', bg: '#ca3431', weight:  10 },
 ];
 
 const TOTAL_WEIGHT = RATINGS.reduce((s, r) => s + r.weight, 0);
