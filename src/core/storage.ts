@@ -7,7 +7,7 @@
 export type StorageKey =
     | 'hideStories' | 'hideSferum' | 'replaceTitle' | 'hidePhone'
     | 'blockAnalytics' | 'showCrown' | 'showMetadata' | 'replaceMax'
-    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha';
+    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha' | 'messageDots';
 
 interface Settings {
     hideStories: boolean;
@@ -20,12 +20,13 @@ interface Settings {
     replaceMax: boolean;
     language: 'ru' | 'en';
     logView: boolean;
+    messageDots: boolean;
 }
 
 const DEFAULTS: Settings = {
     hideStories: false, hideSferum: false, replaceTitle: false, hidePhone: false,
     blockAnalytics: false, showCrown: false, showMetadata: false, replaceMax: false,
-    language: 'ru', logView: false,
+    language: 'ru', logView: false, messageDots: false,
 };
 
 const PREFIX = 'kmod_';
@@ -90,6 +91,8 @@ function getAllSettings(): Settings {
         replaceMax: getBooleanValue('replaceMax'),
         language: getValue<'ru' | 'en'>('language') || 'ru',
         logView: getBooleanValue('logView'),
+        messageDots: getBooleanValue('messageDots'),
+
     };
 }
 

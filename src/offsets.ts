@@ -51,6 +51,7 @@ export const OFFSETS = {
         navigationButtonCalls: '.navigation .bottomGroup .button:nth-child(2)',
         navigationButtonSettings: '.navigation .settings .button',
         composer: '.composer.svelte-nwz8cp',
+        messageBubble: '.message.svelte-1htnb3l',
         composerInput: '.contenteditable.svelte-1k31az8',
         composerSendButton: '.btn.svelte-nwz8cp .button--primary',
         composerStickerButton: '.btn.svelte-nwz8cp .button .content svg use[href="#icon_sticker"]',

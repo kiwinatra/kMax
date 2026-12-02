@@ -130,4 +130,7 @@ export const ru: Locale = {
     checkUpdatesAvailable: 'Доступно обновление!',
     checkUpdatesFailed: 'Не удалось проверить обновления',
     checkUpdatesNoLoader: 'Вы запускаете не через загрузчик. Обновите вручную.',
+
+    messageDotsLabel: 'Точки на сообщениях',
+    messageDotsDesc: 'Показывает цветной кружок рядом с каждым сообщением (как в шахматах)',
 };

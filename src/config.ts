@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS = {
     blockAnalytics: false, showCrown: false, showMetadata: false, replaceMax: false,
     language: 'ru' as const, logView: false,
     fontFamily: 'system-ui, -apple-system, sans-serif',
+    messageDots: false,
 } as const;
 
 export const SELECTORS = {

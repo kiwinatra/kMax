@@ -42,6 +42,7 @@ const FEATURE_SECTION_MAP: Record<string, string> = {
     showMetadata: 'media',
     replaceMax: 'other',
     logView: 'other',
+    messageDots: 'appearance',
 };
 
 const CSS = `

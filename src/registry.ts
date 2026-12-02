@@ -18,6 +18,8 @@ import { enable as enableReplaceTitle, disable as disableReplaceTitle, apply as 
 import { enable as enableLogView, disable as disableLogView, apply as applyLogView } from './features/logView';
 import { enable as enableChatTags, disable as disableChatTags, apply as applyChatTags } from './features/chatTags';
 import { enable as enableTemplates, disable as disableTemplates, apply as applyTemplates } from './features/templates';
+import { enable as enableMessageDots, disable as disableMessageDots, apply as applyMessageDots } from './features/messageDots';
+
 
 export type FeatureSection = 'general' | 'security' | 'appearance' | 'media' | 'other' | 'chats';
 
@@ -42,6 +44,7 @@ export const FEATURES: Record<string, Feature> = {
     replaceMax: { key: 'replaceMax', default: false, label: 'replaceMaxLabel', section: 'other', apply: applyReplaceMax, enable: enableReplaceMax, disable: disableReplaceMax, lazy: true },
     chatTags: { key: 'chatTags', default: false, label: 'chatTagsLabel', section: 'chats', apply: applyChatTags, enable: enableChatTags, disable: disableChatTags, lazy: true, selectors: ['.wrapper.svelte-q2jdqb', '.cell.svelte-q2jdqb'] },
     templates: { key: 'templates', default: false, label: 'templatesLabel', section: 'chats', apply: applyTemplates, enable: enableTemplates, disable: disableTemplates, lazy: true, selectors: ['.contenteditable.svelte-1k31az8', '[contenteditable="true"]'] },
+    messageDots: { key: 'messageDots', default: false, label: 'messageDotsLabel', section: 'appearance', apply: applyMessageDots, enable: enableMessageDots, disable: disableMessageDots, lazy: true, selectors: ['.message.svelte-1htnb3l', '.message'] },
 };
 
 const KEY_LIST = Object.keys(FEATURES);

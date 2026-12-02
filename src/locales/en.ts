@@ -130,4 +130,7 @@ export const en: Locale = {
     checkUpdatesAvailable: 'Update available!',
     checkUpdatesFailed: 'Failed to check for updates',
     checkUpdatesNoLoader: 'You are not running through the loader. Please update manually.',
+
+    messageDotsLabel: 'Message dots',
+    messageDotsDesc: 'Shows a colored dot next to every message (like chess.com)',
 };

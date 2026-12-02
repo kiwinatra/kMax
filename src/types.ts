@@ -9,7 +9,7 @@ export interface Settings {
     hideStories: boolean; hideSferum: boolean; replaceTitle: boolean;
     hidePhone: boolean; blockAnalytics: boolean; showCrown: boolean;
     showMetadata: boolean; replaceMax: boolean;
-    language: 'ru' | 'en'; logView: boolean; fontFamily: string;
+    language: 'ru' | 'en'; logView: boolean; fontFamily: string; messageDots: boolean;
 }
 
 export interface Locale {
@@ -54,6 +54,8 @@ export interface Locale {
     fontFamilyJetBrainsMono: string; fontFamilyCaveat: string; fontFamilyMarckScript: string;
     checkUpdatesButton: string; checkUpdatesChecking: string; checkUpdatesUpToDate: string;
     checkUpdatesAvailable: string; checkUpdatesFailed: string; checkUpdatesNoLoader: string;
+    messageDotsLabel: string;
+    messageDotsDesc: string;
 }
 
 export type LocaleKey = keyof Locale;
@@ -62,7 +64,7 @@ export type LocaleMap = Record<string, Locale>;
 export type StorageKey =
     | 'hideStories' | 'hideSferum' | 'replaceTitle' | 'hidePhone'
     | 'blockAnalytics' | 'showCrown' | 'showMetadata' | 'replaceMax'
-    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha';
+    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha' | 'messageDots';
 
 export type FeatureSection = 'general' | 'security' | 'appearance' | 'media' | 'other' | 'chats';
 
@@ -107,7 +109,7 @@ export type KeyOf<T> = keyof T;
 const STORAGE_KEY_SET = new Set<string>([
     'hideStories', 'hideSferum', 'replaceTitle', 'hidePhone',
     'blockAnalytics', 'showCrown', 'showMetadata', 'replaceMax',
-    'language', 'logView', 'fontFamily', 'chatTags', 'templates', 'selfSha',
+    'language', 'logView', 'fontFamily', 'chatTags', 'templates', 'selfSha', 'messageDots'
 ]);
 
 export const isStorageKey = (k: string): k is StorageKey => STORAGE_KEY_SET.has(k);
@@ -146,6 +148,7 @@ const LOCALE_KEY_SET = new Set<string>([
     'fontFamilyJetBrainsMono', 'fontFamilyCaveat', 'fontFamilyMarckScript',
     'checkUpdatesButton', 'checkUpdatesChecking', 'checkUpdatesUpToDate',
     'checkUpdatesAvailable', 'checkUpdatesFailed', 'checkUpdatesNoLoader',
+    'messageDotsLabel', 'messageDotsDesc',
 ]);
 
 export const isLocaleKey = (k: string): k is LocaleKey => LOCALE_KEY_SET.has(k);
