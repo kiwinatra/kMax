@@ -37,7 +37,7 @@ const RATINGS: Rating[] = [
     { id: 'great',      symbol: '!',  label: 'Отлично',    color: '#ffffff', bg: '#5b8baf', weight: 1 },
     { id: 'best',       symbol: '★',  label: 'Лучший',     color: '#ffffff', bg: '#81b64c', weight: 1 },
     { id: 'good',       symbol: '✓',  label: 'Хорошо',     color: '#ffffff', bg: '#95bb4a', weight: 1 },
-    { id: 'book',       symbol: '📖', label: 'Дебют',      color: '#ffffff', bg: '#a88865', weight: 1 },
+    { id: 'book',       symbol: '📖', label: 'Дебют',      color: '#ffffff', bg: '#a88865', weight: 2 },
     { id: 'inaccuracy', symbol: '?!', label: 'Неточность', color: '#0f172a', bg: '#f7c631', weight: 1 },
     { id: 'mistake',    symbol: '?',  label: 'Ошибка',     color: '#0f172a', bg: '#e58f2a', weight: 1 },
     { id: 'blunder',    symbol: '??', label: 'Зевок',      color: '#ffffff', bg: '#ca3431', weight: 1 },
