@@ -3,7 +3,6 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     branches: [main]
 
@@ -41,8 +40,7 @@ jobs:
         run: pnpm audit --audit-level=high
         continue-on-error: true
 
-      - name: Upload bundle artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: kmod-bundle
           path: build/mod.min.user.js
@@ -51,12 +49,14 @@ jobs:
   release:
     name: Release
     needs: check
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -71,26 +71,55 @@ jobs:
 
       - run: pnpm run full
 
-      - name: Parse version tag
-        id: parse
-        shell: bash
+      - name: Verify versions match
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
-          if [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
-            echo "release_name=v$TAG (pre-release)" >> "$GITHUB_OUTPUT"
-          elif [[ "$TAG" =~ ^[0-9]+\.[0-9]+$ ]]; then
-            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
-            echo "release_name=v$TAG" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Invalid tag format: $TAG (expected vX.Y or vX.Y.Z)"
+          PKG=$(node -p "require('./package.json').version")
+          SRC=$(grep -oP "version:\s*'\K[^']+" src/config.ts)
+          echo "package.json: $PKG"
+          echo "src/config.ts: $SRC"
+          if [ "$PKG" != "$SRC" ]; then
+            echo "::error::package.json ($PKG) and src/config.ts ($SRC) versions differ"
             exit 1
           fi
-          echo "version=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Read version from package.json
+        id: pkg
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "release_name=v$VERSION (pre-release)" >> "$GITHUB_OUTPUT"
+          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "release_name=v$VERSION" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Invalid version in package.json: $VERSION (expected X.Y or X.Y.Z)"
+            exit 1
+          fi
+
+      - name: Check if tag exists
+        id: tagcheck
+        run: |
+          if git rev-parse "v${{ steps.pkg.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag v${{ steps.pkg.outputs.version }} already exists, skipping release"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Tag v${{ steps.pkg.outputs.version }} does not exist, will create"
+          fi
+
+      - name: Create and push tag
+        if: steps.tagcheck.outputs.exists == 'false'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "v${{ steps.pkg.outputs.version }}"
+          git push origin "v${{ steps.pkg.outputs.version }}"
 
       - name: Compute SHA-256
+        if: steps.tagcheck.outputs.exists == 'false'
         id: sha
-        shell: bash
         run: |
           SHA=$(sha256sum build/mod.min.user.js | awk '{print $1}')
           SIZE=$(stat -c%s build/mod.min.user.js)
@@ -98,14 +127,16 @@ jobs:
           echo "size=$SIZE" >> "$GITHUB_OUTPUT"
 
       - name: Create release
+        if: steps.tagcheck.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ steps.parse.outputs.release_name }}
-          prerelease: ${{ steps.parse.outputs.is_prerelease == 'true' }}
+          tag_name: v${{ steps.pkg.outputs.version }}
+          name: ${{ steps.pkg.outputs.release_name }}
+          prerelease: ${{ steps.pkg.outputs.is_prerelease == 'true' }}
           generate_release_notes: true
           files: build/mod.min.user.js
           body: |
-            **Version:** ${{ steps.parse.outputs.version }}
+            **Version:** ${{ steps.pkg.outputs.version }}
             **SHA-256:** `${{ steps.sha.outputs.sha }}`
             **Size:** ${{ steps.sha.outputs.size }} bytes
 
