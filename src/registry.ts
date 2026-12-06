@@ -6,6 +6,7 @@
 import { storage } from './core/storage';
 import { logger } from './core/logger';
 import { ObserverBatch } from './core/observer';
+import type { StorageKey } from './types';
 
 import { enable as enableAnalytics, disable as disableAnalytics } from './features/blockAnalytics';
 import { enable as enableCrown, disable as disableCrown, apply as applyCrown } from './features/addCrown';
@@ -19,7 +20,7 @@ import { enable as enableLogView, disable as disableLogView, apply as applyLogVi
 import { enable as enableChatTags, disable as disableChatTags, apply as applyChatTags } from './features/chatTags';
 import { enable as enableTemplates, disable as disableTemplates, apply as applyTemplates } from './features/templates';
 import { enable as enableMessageDots, disable as disableMessageDots, apply as applyMessageDots } from './features/messageDots';
-
+import { enable as enableBetterVoice, disable as disableBetterVoice, apply as applyBetterVoice } from './features/betterVoice';
 
 export type FeatureSection = 'general' | 'security' | 'appearance' | 'media' | 'other' | 'chats';
 
@@ -45,19 +46,19 @@ export const FEATURES: Record<string, Feature> = {
     chatTags: { key: 'chatTags', default: false, label: 'chatTagsLabel', section: 'chats', apply: applyChatTags, enable: enableChatTags, disable: disableChatTags, lazy: true, selectors: ['.wrapper.svelte-q2jdqb', '.cell.svelte-q2jdqb'] },
     templates: { key: 'templates', default: false, label: 'templatesLabel', section: 'chats', apply: applyTemplates, enable: enableTemplates, disable: disableTemplates, lazy: true, selectors: ['.contenteditable.svelte-1k31az8', '[contenteditable="true"]'] },
     messageDots: { key: 'messageDots', default: false, label: 'messageDotsLabel', section: 'appearance', apply: applyMessageDots, enable: enableMessageDots, disable: disableMessageDots, lazy: true, selectors: ['.message.svelte-1htnb3l', '.message'] },
+    betterVoice: { key: 'betterVoice', default: false, label: 'betterVoiceLabel', section: 'media', apply: applyBetterVoice, enable: enableBetterVoice, disable: disableBetterVoice, lazy: true, selectors: ['.attachAudio.svelte-15vy73c', '.attachAudio'] },
 };
 
 const KEY_LIST = Object.keys(FEATURES);
+const DUAL_KEYED = new Set(['chatTags', 'templates']);
 const enabled = new Set<string>();
 let initDone = false;
 
+const isDual = (k: string) => DUAL_KEYED.has(k);
+
 function isOn(key: string): boolean {
-    if (key === 'chatTags') {
-        const d = storage.get<{ enabled?: boolean }>('chatTags');
-        return !!(d && d.enabled);
-    }
-    if (key === 'templates') {
-        const d = storage.get<{ enabled?: boolean }>('templates');
+    if (isDual(key)) {
+        const d = storage.get<{ enabled?: boolean }>(key as StorageKey);
         return !!(d && d.enabled);
     }
     return storage.getBoolean(key as any);
@@ -136,13 +137,14 @@ export function toggleFeature(key: string): boolean {
     if (!f) { logger.warn(`Feature not found: ${key}`); return false; }
     ensure();
     const next = !enabled.has(key);
-    if (key !== 'chatTags' && key !== 'templates') storage.setBoolean(key as any, next);
+    const dual = isDual(key);
+    if (!dual) storage.setBoolean(key as any, next);
     try {
         if (next) { f.enable(); enabled.add(key); }
         else { f.disable(); enabled.delete(key); }
     } catch (e) {
         logger.error(`Failed to toggle: ${key}`, e);
-        if (next && key !== 'chatTags' && key !== 'templates') {
+        if (next && !dual) {
             storage.setBoolean(key as any, false);
             return false;
         }

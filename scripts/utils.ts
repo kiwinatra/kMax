@@ -1,92 +1,59 @@
-/*
-* @author: potemk.in
-* @brief: Utility script for building the kMax Mod and emulating its execution in Node.js.
-* @desc: Bundles with esbuild, injects a self-SHA into the output, prepends the Tampermonkey header,
-*        and supports watch / clean / stats / emulate. The self-SHA is computed from the bundle
-*        with the SHA marker region collapsed to an empty string, so both build-time and runtime
-*        can reproduce the exact same hash without needing a fixed point.
-*/
-
-import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import * as esbuild from 'esbuild';
+import { csvDataPlugin } from './csv-loader';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
 const rootDir = path.resolve(__dirname, '..');
 const buildDir = path.join(rootDir, 'build');
+const dataDir = path.join(rootDir, 'src', 'data');
 const outputFile = path.join(buildDir, 'mod.user.js');
 const outputMinFile = path.join(buildDir, 'mod.min.user.js');
 
-// ============================================================
-// SELF-SHA MARKER
-// ------------------------------------------------------------
-// esbuild injects the placeholder between these two markers.
-// After bundling, we collapse the region and hash the result.
-// checkForUpdate() at runtime does the exact same collapse,
-// so the hash always matches.
-// ============================================================
-
 const SHA_START = '__KMOD_SHA_START__';
 const SHA_END = '__KMOD_SHA_END__';
-const SHA_STUB = `${SHA_START}${SHA_END}`;
-const SHA_REGEX = new RegExp(`${SHA_START}[^"]*${SHA_END}`, 'g');
+const SHA_STUB = SHA_START + SHA_END;
+const SHA_REGEX = new RegExp(SHA_START + '[^"]*' + SHA_END, 'g');
 
-function ensureBuildDir(): void {
-    if (!fs.existsSync(buildDir)) {
-        fs.mkdirSync(buildDir, { recursive: true });
-        console.log('📁 Build directory created');
-    }
+function mkdir() {
+    if (!fs.existsSync(buildDir)) fs.mkdirSync(buildDir, { recursive: true });
 }
 
-function getConfig(): { name: string; version: string; author: string; site: string } {
+function cfg() {
     try {
-        const configPath = path.join(rootDir, 'src', 'config.ts');
-        const content = fs.readFileSync(configPath, 'utf-8');
-
-        const nameMatch = content.match(/name:\s*['"]([^'"]+)['"]/);
-        const versionMatch = content.match(/version:\s*['"]([^'"]+)['"]/);
-        const authorMatch = content.match(/author:\s*['"]([^'"]+)['"]/);
-        const siteMatch = content.match(/site:\s*['"]([^'"]+)['"]/);
-
+        const c = fs.readFileSync(path.join(rootDir, 'src', 'config.ts'), 'utf-8');
+        const n = c.match(/name:\s*['"]([^'"]+)['"]/);
+        const v = c.match(/version:\s*['"]([^'"]+)['"]/);
+        const a = c.match(/author:\s*['"]([^'"]+)['"]/);
+        const s = c.match(/site:\s*['"]([^'"]+)['"]/);
         return {
-            name: nameMatch ? nameMatch[1] : 'kMax Mod',
-            version: versionMatch ? versionMatch[1] : '1.0.0',
-            author: authorMatch ? authorMatch[1] : 'kMax Team',
-            site: siteMatch ? siteMatch[1] : 'max.ru',
+            name: n ? n[1] : 'kMax Mod',
+            version: v ? v[1] : '1.0.0',
+            author: a ? a[1] : 'kMax Team',
+            site: s ? s[1] : 'max.ru',
         };
     } catch {
-        console.warn('⚠️ Could not read config.ts, using fallback values');
-        return {
-            name: 'kMax Mod',
-            version: '1.0.0',
-            author: 'kMax Team',
-            site: 'max.ru',
-        };
+        return { name: 'kMax Mod', version: '1.0.0', author: 'kMax Team', site: 'max.ru' };
     }
 }
 
-function getFileSize(filePath: string): string {
-    try {
-        return (fs.statSync(filePath).size / 1024).toFixed(2);
-    } catch {
-        return '0';
-    }
+function size(p: string) {
+    try { return (fs.statSync(p).size / 1024).toFixed(2); } catch { return '0'; }
 }
 
-function createTampermonkeyHeader(): string {
-    const config = getConfig();
+function header() {
+    const c = cfg();
     return `// ==UserScript==
-// @name         ${config.name}
+// @name         ${c.name}
 // @namespace    http://tampermonkey.net/
-// @version      ${config.version}
-// @description  Mod for ${config.site} with extra features: beta tester crown, photo metadata, hiding elements and analytics blocking
-// @author       ${config.author}
-// @match        *://*.${config.site}/*
-// @match        *://${config.site}/*
+// @version      ${c.version}
+// @description  Mod for ${c.site} with extra features
+// @author       ${c.author}
+// @match        *://*.${c.site}/*
+// @match        *://${c.site}/*
 // @grant        none
 // @run-at       document-start
 // ==/UserScript==
@@ -94,216 +61,186 @@ function createTampermonkeyHeader(): string {
 `;
 }
 
-/** SHA-256 of a file's raw bytes → hex string. */
-function computeFileSha(filePath: string): string {
-    return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+function shaFile(p: string) {
+    return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 }
 
-/** Collapse the SHA marker region, then hash. Used both here and at runtime. */
-function computeStubSha(content: string): string {
-    const stub = content.replace(SHA_REGEX, SHA_STUB);
-    return crypto.createHash('sha256').update(stub, 'utf-8').digest('hex');
+function shaStub(s: string) {
+    return crypto.createHash('sha256').update(s.replace(SHA_REGEX, SHA_STUB), 'utf-8').digest('hex');
 }
 
-function build({ minify = true, sourcemap = false, watch = false } = {}): string | undefined {
-    console.log(`🔨 Building kmod... (minify: ${minify}, sourcemap: ${sourcemap})`);
+function injectSha(outfile: string) {
+    const bundle = fs.readFileSync(outfile, 'utf-8');
+    let content = header() + bundle;
+    const sha = shaStub(content);
+    content = content.replace(SHA_REGEX, SHA_START + sha + SHA_END);
+    fs.writeFileSync(outfile, content);
+    console.log(`sha ${sha.slice(0, 12)}… | ${outfile} (${size(outfile)} KB)`);
+}
 
+function shaInjectPlugin(outfile: string, enabled: boolean): esbuild.Plugin {
+    return {
+        name: 'kmod-sha-inject',
+        setup(b) {
+            if (!enabled) return;
+            b.onEnd((r) => {
+                if (r.errors.length === 0 && fs.existsSync(outfile)) injectSha(outfile);
+            });
+        },
+    };
+}
+
+function baseOptions(outfile: string, minify: boolean, sourcemap: boolean, sha: boolean): esbuild.BuildOptions {
+    return {
+        entryPoints: [path.join(rootDir, 'src', 'main.ts')],
+        bundle: true,
+        minify,
+        sourcemap,
+        outfile,
+        format: 'iife',
+        platform: 'browser',
+        target: 'es2020',
+        legalComments: 'none',
+        plugins: [
+            csvDataPlugin({ dataDir }),
+            shaInjectPlugin(outfile, sha),
+        ],
+    };
+}
+
+async function build(o: { minify?: boolean; sourcemap?: boolean } = {}): Promise<string | undefined> {
+    const minify = o.minify !== false;
+    const sourcemap = o.sourcemap === true;
     try {
-        ensureBuildDir();
-
+        mkdir();
         const outfile = minify ? outputMinFile : outputFile;
-
-        // The value we inject must be a valid JS string literal (with quotes).
-        // We wrap it between markers so runtime can find and collapse it.
-        const defineValue = JSON.stringify(`${SHA_START}PLACEHOLDER${SHA_END}`);
-
-        const command = [
-            'esbuild',
-            'src/main.ts',
-            '--bundle',
-            minify ? '--minify' : '',
-            sourcemap ? '--sourcemap' : '',
-            `--outfile=${outfile}`,
-            '--format=iife',
-            '--platform=browser',
-            '--target=es2020',
-            '--legal-comments=none',
-            watch ? '--watch' : '',
-        ].filter(Boolean).join(' ');
-
-        console.log(`📦 Running: ${command}`);
-        execSync(command, { stdio: 'inherit', cwd: rootDir });
-
-        // Prepend Tampermonkey header
-        const bundle = fs.readFileSync(outfile, 'utf-8');
-        const header = createTampermonkeyHeader();
-        let content = header + bundle;
-
-        // Compute SHA from the collapsed stub (marker region → empty)
-        const sha = computeStubSha(content);
-
-        // Inject the real SHA into the marker region
-        content = content.replace(SHA_REGEX, `${SHA_START}${sha}${SHA_END}`);
-        fs.writeFileSync(outfile, content);
-
-        console.log(`🔑 Self SHA-256: ${sha}`);
-        console.log(`✅ Build complete: ${outfile} (${getFileSize(outfile)} KB)`);
-
-        if (minify && fs.existsSync(outputMinFile)) {
-            console.log(`📊 Minified: ${outputMinFile} (${getFileSize(outputMinFile)} KB)`);
-        }
-
+        await esbuild.build(baseOptions(outfile, minify, sourcemap, true));
         return outfile;
-    } catch (error) {
-        console.error('❌ Build failed:', error);
+    } catch (e) {
+        console.error(e);
         process.exit(1);
     }
 }
 
-function watch(): void {
-    console.log('👀 Watching for changes...');
-    build({ minify: false, sourcemap: true, watch: true });
+async function watch(): Promise<void> {
+    mkdir();
+    const outfile = outputFile;
+    const ctx = await esbuild.context(baseOptions(outfile, false, true, true));
+    await ctx.watch();
+    console.log(`watching → ${outfile}`);
+
+    let timer: NodeJS.Timeout | null = null;
+    const onChange = () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+            console.log('data/*.csv changed, rebuilding…');
+            ctx.rebuild().catch(e => console.error(e));
+        }, 80);
+    };
+
+    if (fs.existsSync(dataDir)) {
+        fs.watch(dataDir, { recursive: true }, onChange);
+    }
+
+    process.on('SIGINT', async () => {
+        await ctx.dispose();
+        process.exit(0);
+    });
 }
 
-function clean(): void {
-    console.log('🧹 Cleaning build directory...');
+function clean() {
     if (fs.existsSync(buildDir)) {
-        const files = fs.readdirSync(buildDir);
-        for (const file of files) {
-            fs.rmSync(path.join(buildDir, file), { recursive: true, force: true });
-        }
-        console.log(`✅ Clean complete: ${files.length} files removed`);
-    } else {
-        console.log('ℹ️  Build directory does not exist');
+        const f = fs.readdirSync(buildDir);
+        for (const x of f) fs.rmSync(path.join(buildDir, x), { recursive: true, force: true });
+        console.log(`cleaned ${f.length}`);
     }
 }
 
-function fullBuild(): void {
-    console.log('🎯 Full build started...');
+async function full() {
     clean();
-    build({ minify: true, sourcemap: false });
-    console.log('🎉 Full build complete!');
+    await build({ minify: true, sourcemap: false });
 }
 
-function devBuild(): void {
-    console.log('🔧 Building dev version (no minify)...');
-    build({ minify: false, sourcemap: true });
-    console.log('✅ Dev build complete!');
+async function dev() {
+    await build({ minify: false, sourcemap: true });
 }
 
-function headerOnly(): void {
-    console.log('📝 Creating Tampermonkey header...');
-    const header = createTampermonkeyHeader();
-    const files = [outputMinFile, outputFile];
-    let found = false;
-    for (const file of files) {
+function headerOnly() {
+    const h = header();
+    for (const file of [outputMinFile, outputFile]) {
         if (fs.existsSync(file)) {
-            const content = fs.readFileSync(file, 'utf-8');
-            const clean = content.replace(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==\n\n/, '');
-            fs.writeFileSync(file, header + clean);
-            console.log(`✅ Header added to: ${file}`);
-            found = true;
+            const c = fs.readFileSync(file, 'utf-8');
+            fs.writeFileSync(file, h + c.replace(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==\n\n/, ''));
+            console.log(`header: ${file}`);
         }
     }
-    if (!found) console.log('⚠️  No build file found. Run "npm run build" first.');
 }
 
-function stats(): void {
-    console.log('📊 Build statistics:');
-    const config = getConfig();
-    console.log(`  Name: ${config.name}`);
-    console.log(`  Version: ${config.version}`);
-    console.log(`  Author: ${config.author}`);
-    console.log(`  Site: ${config.site}`);
-
-    const files = [
-        { path: outputMinFile, label: 'Minified' },
-        { path: outputFile, label: 'Source' },
-    ];
-
+function stats() {
+    const c = cfg();
+    console.log(`${c.name} v${c.version} | ${c.author} | ${c.site}`);
     let total = 0;
-    for (const file of files) {
-        if (fs.existsSync(file.path)) {
-            const size = fs.statSync(file.path).size;
-            total += size;
-            console.log(`  ${file.label}: ${(size / 1024).toFixed(2)} KB (${size} bytes)`);
-            console.log(`    SHA-256 (full): ${computeFileSha(file.path)}`);
-            const stubSha = computeStubSha(fs.readFileSync(file.path, 'utf-8'));
-            console.log(`    SHA-256 (stub): ${stubSha}`);
+    for (const f of [outputMinFile, outputFile]) {
+        if (fs.existsSync(f)) {
+            const s = fs.statSync(f).size;
+            total += s;
+            console.log(`${f}: ${(s / 1024).toFixed(2)} KB`);
+            console.log(`  full: ${shaFile(f)}`);
+            console.log(`  stub: ${shaStub(fs.readFileSync(f, 'utf-8'))}`);
         } else {
-            console.log(`  ${file.label}: not found`);
+            console.log(`${f}: missing`);
         }
     }
-    if (total > 0) console.log(`  Total: ${(total / 1024).toFixed(2)} KB`);
+    if (total) console.log(`total: ${(total / 1024).toFixed(2)} KB`);
 }
 
-async function emulate(): Promise<void> {
-    console.log('🚀 Emulating mod in Node.js...');
-    const config = getConfig();
-    console.log(`📋 Config: ${config.name} v${config.version}`);
-
-    if (!fs.existsSync(outputMinFile)) {
-        console.log('⚠️ Build file not found. Building first...');
-        build({ minify: true, sourcemap: false });
-    }
-
+async function emulate() {
+    if (!fs.existsSync(outputMinFile)) await build({ minify: true, sourcemap: false });
     try {
-        const modCode = fs.readFileSync(outputMinFile, 'utf-8');
+        const code = fs.readFileSync(outputMinFile, 'utf-8');
         const vm = await import('vm');
-        const listeners: Map<string, Function[]> = new Map();
-
-        const context: any = {
+        const listeners = new Map<string, Function[]>();
+        const noop = () => {};
+        const nullFn = () => null;
+        const arrFn = () => [];
+        const addL = (e: string, h: Function) => {
+            if (!listeners.has(e)) listeners.set(e, []);
+            listeners.get(e)!.push(h);
+        };
+        const el = () => ({
+            style: {}, classList: { add: noop, remove: noop, contains: () => false },
+            appendChild: noop, remove: noop, addEventListener: noop, removeEventListener: noop,
+            setAttribute: noop, getAttribute: nullFn, textContent: '', innerHTML: '',
+            querySelector: nullFn, querySelectorAll: arrFn, getElementById: nullFn,
+        });
+        const ctx: any = {
             console, setTimeout, clearTimeout, setInterval, clearInterval,
             window: {
-                addEventListener: (e: string, h: Function) => {
-                    if (!listeners.has(e)) listeners.set(e, []);
-                    listeners.get(e)!.push(h);
-                },
-                removeEventListener: () => {},
-                dispatchEvent: () => {},
+                addEventListener: addL, removeEventListener: noop, dispatchEvent: noop,
                 location: { hostname: 'max.ru', href: 'https://max.ru/', pathname: '/', search: '', hash: '' },
-                open: () => ({ document: { write: () => {}, close: () => {} }, focus: () => {} }),
+                open: () => ({ document: { write: noop, close: noop }, focus: noop }),
                 setTimeout, clearTimeout, setInterval, clearInterval,
                 requestAnimationFrame: (cb: any) => setTimeout(cb, 16),
                 cancelAnimationFrame: (id: any) => clearTimeout(id),
-                performance: { now: () => Date.now() },
-                navigator: { userAgent: 'Node.js' },
+                performance: { now: Date.now }, navigator: { userAgent: 'Node.js' },
             },
             document: {
-                createElement: () => ({
-                    style: {},
-                    classList: { add: () => {}, remove: () => {}, contains: () => false },
-                    appendChild: () => {}, remove: () => {},
-                    addEventListener: () => {}, removeEventListener: () => {},
-                    setAttribute: () => {}, getAttribute: () => null,
-                    textContent: '', innerHTML: '',
-                    querySelector: () => null, querySelectorAll: () => [], getElementById: () => null,
-                }),
-                querySelector: () => null,
-                querySelectorAll: () => [],
-                getElementById: () => null,
-                body: { appendChild: () => {}, querySelector: () => null, querySelectorAll: () => [] },
-                head: { appendChild: () => {}, querySelector: () => null, querySelectorAll: () => [] },
+                createElement: el, querySelector: nullFn, querySelectorAll: arrFn, getElementById: nullFn,
+                body: { appendChild: noop, querySelector: nullFn, querySelectorAll: arrFn },
+                head: { appendChild: noop, querySelector: nullFn, querySelectorAll: arrFn },
                 documentElement: { dataset: {} },
-                addEventListener: (e: string, h: Function) => {
-                    if (!listeners.has(e)) listeners.set(e, []);
-                    listeners.get(e)!.push(h);
-                },
-                removeEventListener: () => {},
-                dispatchEvent: () => {},
-                readyState: 'complete',
-                visibilityState: 'visible',
-                createTreeWalker: () => ({ nextNode: () => null }),
-                createEvent: () => ({ initEvent: () => {} }),
+                addEventListener: addL, removeEventListener: noop, dispatchEvent: noop,
+                readyState: 'complete', visibilityState: 'visible',
+                createTreeWalker: () => ({ nextNode: nullFn }),
+                createEvent: () => ({ initEvent: noop }),
                 createTextNode: (t: string) => ({ textContent: t }),
             },
-            localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {}, length: 0, key: () => null },
-            sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {}, clear: () => {}, length: 0, key: () => null },
+            localStorage: { getItem: nullFn, setItem: noop, removeItem: noop, clear: noop, length: 0, key: nullFn },
+            sessionStorage: { getItem: nullFn, setItem: noop, removeItem: noop, clear: noop, length: 0, key: nullFn },
             MutationObserver: class { observe() {} disconnect() {} },
             requestAnimationFrame: (cb: any) => setTimeout(cb, 16),
             cancelAnimationFrame: (id: any) => clearTimeout(id),
-            performance: { now: () => Date.now() },
-            navigator: { userAgent: 'Node.js' },
+            performance: { now: Date.now }, navigator: { userAgent: 'Node.js' },
             Event: class { type: string; constructor(t: string) { this.type = t; } },
             CustomEvent: class extends Event { detail: any; constructor(t: string, o?: any) { super(t); this.detail = o?.detail; } },
             alert: (m: string) => console.log('[ALERT]', m),
@@ -311,66 +248,31 @@ async function emulate(): Promise<void> {
             prompt: (m: string) => { console.log('[PROMPT]', m); return null; },
             __BUILD_SHA__: 'dev',
         };
-
-        const script = new vm.Script(`
-            (function() {
-                ${modCode}
-                return typeof window !== 'undefined' && window.kmod ? window.kmod : null;
-            })()
-        `);
-
-        const kmod = script.runInNewContext(context);
-        if (kmod) {
-            console.log('✅ Mod loaded successfully!');
-            console.log('📦 Available API:', Object.keys(kmod).join(', '));
-        } else {
-            console.log('⚠️ Mod loaded but kmod API not found on window');
-        }
-        console.log('🎉 Emulation complete!');
-    } catch (error) {
-        console.error('❌ Emulation failed:', error);
+        const s = new vm.Script(`(function(){${code};return typeof window!=='undefined'&&window.kmod?window.kmod:null})()`);
+        const kmod = s.runInNewContext(ctx);
+        console.log(kmod ? `loaded: ${Object.keys(kmod).join(', ')}` : 'kmod not found');
+    } catch (e) {
+        console.error(e);
         process.exit(1);
     }
 }
 
-function help(): void {
-    console.log(`
-╔══════════════════════════════════════════════════════════╗
-║                   kMax Mod Utils                        ║
-╚══════════════════════════════════════════════════════════╝
-
-Usage: npm run utils [command]
-
-Commands:
-  build   - Build the mod (minified, no sourcemap)
-  watch   - Watch for changes and rebuild (dev mode)
-  clean   - Clean build directory
-  header  - Add Tampermonkey header to existing build
-  full    - Clean + Build (production)
-  dev     - Build without minification (debug)
-  stats   - Show build statistics (incl. SHA-256)
-  emulate - Emulate the mod in Node.js
-  help    - Show this help
-`);
+function help() {
+    console.log('build|watch|clean|header|full|dev|stats|emulate|help');
 }
 
-const args = process.argv.slice(2);
-const command = args[0] || 'build';
-
-switch (command) {
-    case 'build':  build({ minify: true, sourcemap: false }); break;
-    case 'watch':  watch(); break;
-    case 'clean':  clean(); break;
-    case 'header': headerOnly(); break;
-    case 'full':   fullBuild(); break;
-    case 'dev':    devBuild(); break;
-    case 'stats':  stats(); break;
-    case 'emulate': emulate(); break;
-    case 'help':
-    case '--help':
-    case '-h':     help(); break;
-    default:
-        console.log(`❌ Unknown command: ${command}`);
-        help();
-        break;
-}
+const cmd = process.argv[2] || 'build';
+(async () => {
+    const cmd = process.argv[2] || 'build';
+    switch (cmd) {
+        case 'build': await build({ minify: true, sourcemap: false }); break;
+        case 'watch': await watch(); break;
+        case 'clean': clean(); break;
+        case 'header': headerOnly(); break;
+        case 'full': await full(); break;
+        case 'dev': await dev(); break;
+        case 'stats': stats(); break;
+        case 'emulate': await emulate(); break;
+        default: help();
+    }
+})();

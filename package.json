@@ -1,8 +1,8 @@
 {
   "name": "kmax-mod",
-  "version": "1.5.4",
+  "version": "1.6.2",
   "description": "Mod for max.ru with extra features",
-  "main": "src/main.ts",
+  "private": true,
   "scripts": {
     "build": "tsx scripts/utils.ts build",
     "build:dev": "tsx scripts/utils.ts dev",
@@ -12,18 +12,14 @@
     "header": "tsx scripts/utils.ts header",
     "stats": "tsx scripts/utils.ts stats",
     "emulate": "tsx scripts/utils.ts emulate",
-    "test": "echo \"✅ No tests yet\" && exit 0"
+    "test": "echo \"no tests\" && exit 0"
   },
-  "keywords": [
-    "maxru",
-    "mod",
-    "tampermonkey"
-  ],
+  "keywords": ["maxru", "mod", "tampermonkey"],
   "author": "kMax Team",
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^20.0.0",
-    "esbuild": "^0.19.0",
+    "esbuild": "^0.24.0",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0"
   }

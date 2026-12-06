@@ -1,13 +1,26 @@
 /*
 * @author: potemk.in
 * @brief: App config, default settings, selectors, storage keys, validators.
+* @desc: OFFSETS/FONTS/BETA_TESTERS генерируются из /src/data/*.csv на этапе сборки.
 */
 
-import { OFFSETS } from './offsets';
+export {
+    OFFSETS,
+    FONTS,
+    BETA_TESTERS,
+} from 'virtual:kmod-data';
+export type {
+    SystemFont,
+    GoogleFont,
+    FontOption,
+    FontCategory,
+} from 'virtual:kmod-data';
+
+import { OFFSETS } from 'virtual:kmod-data';
 
 export const CONFIG = {
     name: 'kMax Mod',
-    version: '1.6.1',
+    version: '1.6.2',
     author: 'kiwinatra потемкин короче',
     site: 'max.ru',
 } as const;
@@ -30,6 +43,10 @@ export const SELECTORS = {
     photoContainer: OFFSETS.classes.photoContainer,
     mover: OFFSETS.classes.mover,
     headerTitle: OFFSETS.classes.headerTitle,
+    attachAudio: OFFSETS.classes.attachAudio,
+    voiceTranscription: OFFSETS.classes.voiceTranscription,
+    voiceDuration: OFFSETS.classes.voiceDuration,
+    voiceToggle: OFFSETS.classes.voiceToggle,
 } as const;
 
 export const TEXTS = {

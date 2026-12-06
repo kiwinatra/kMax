@@ -133,4 +133,7 @@ export const en: Locale = {
 
     messageDotsLabel: 'Message dots',
     messageDotsDesc: 'Shows a colored dot next to every message (like chess.com)',
+
+    betterVoiceLabel: 'Better voice messages',
+    betterVoiceDesc: 'Readable transcript, copy with timestamp, audio download and chat transcript export',
 };

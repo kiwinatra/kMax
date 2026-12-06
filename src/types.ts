@@ -10,6 +10,7 @@ export interface Settings {
     hidePhone: boolean; blockAnalytics: boolean; showCrown: boolean;
     showMetadata: boolean; replaceMax: boolean;
     language: 'ru' | 'en'; logView: boolean; fontFamily: string; messageDots: boolean;
+    betterVoice: boolean;
 }
 
 export interface Locale {
@@ -33,6 +34,7 @@ export interface Locale {
     logViewLabel: string; logViewDesc: string;
     chatTagsLabel: string; chatTagsDesc: string;
     templatesLabel: string; templatesDesc: string;
+    betterVoiceLabel: string; betterVoiceDesc: string;
     languageLabel: string; languageRu: string; languageEn: string;
     aboutName: string; aboutVersion: string; aboutAuthor: string; aboutDescription: string;
     saveButton: string; resetButton: string; resetConfirm: string; closeButton: string;
@@ -64,7 +66,8 @@ export type LocaleMap = Record<string, Locale>;
 export type StorageKey =
     | 'hideStories' | 'hideSferum' | 'replaceTitle' | 'hidePhone'
     | 'blockAnalytics' | 'showCrown' | 'showMetadata' | 'replaceMax'
-    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha' | 'messageDots';
+    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha' | 'messageDots'
+    | 'betterVoice';
 
 export type FeatureSection = 'general' | 'security' | 'appearance' | 'media' | 'other' | 'chats';
 
@@ -106,15 +109,14 @@ export type ReadonlyDeep<T> = { readonly [P in keyof T]: T[P] extends object ? R
 export type ValueOf<T> = T[keyof T];
 export type KeyOf<T> = keyof T;
 
-const STORAGE_KEY_SET = new Set<string>([
+const STORAGE_KEYS = [
     'hideStories', 'hideSferum', 'replaceTitle', 'hidePhone',
     'blockAnalytics', 'showCrown', 'showMetadata', 'replaceMax',
-    'language', 'logView', 'fontFamily', 'chatTags', 'templates', 'selfSha', 'messageDots'
-]);
+    'language', 'logView', 'fontFamily', 'chatTags', 'templates', 'selfSha', 'messageDots',
+    'betterVoice',
+] as const satisfies readonly StorageKey[];
 
-export const isStorageKey = (k: string): k is StorageKey => STORAGE_KEY_SET.has(k);
-
-const LOCALE_KEY_SET = new Set<string>([
+const LOCALE_KEYS = [
     'settingsTitle', 'settingsSubtitle',
     'sectionGeneral', 'sectionSecurity', 'sectionAppearance', 'sectionMedia',
     'sectionOther', 'sectionLanguage', 'sectionAbout', 'sectionChats',
@@ -127,6 +129,7 @@ const LOCALE_KEY_SET = new Set<string>([
     'fontFamilyLabel', 'fontFamilyDesc', 'showMetadataLabel', 'showMetadataDesc',
     'replaceMaxLabel', 'replaceMaxDesc', 'logViewLabel', 'logViewDesc',
     'chatTagsLabel', 'chatTagsDesc', 'templatesLabel', 'templatesDesc',
+    'betterVoiceLabel', 'betterVoiceDesc',
     'languageLabel', 'languageRu', 'languageEn',
     'aboutName', 'aboutVersion', 'aboutAuthor', 'aboutDescription',
     'saveButton', 'resetButton', 'resetConfirm', 'closeButton',
@@ -149,8 +152,12 @@ const LOCALE_KEY_SET = new Set<string>([
     'checkUpdatesButton', 'checkUpdatesChecking', 'checkUpdatesUpToDate',
     'checkUpdatesAvailable', 'checkUpdatesFailed', 'checkUpdatesNoLoader',
     'messageDotsLabel', 'messageDotsDesc',
-]);
+] as const satisfies readonly LocaleKey[];
 
+const STORAGE_KEY_SET: ReadonlySet<string> = new Set(STORAGE_KEYS);
+const LOCALE_KEY_SET: ReadonlySet<string> = new Set(LOCALE_KEYS);
+
+export const isStorageKey = (k: string): k is StorageKey => STORAGE_KEY_SET.has(k);
 export const isLocaleKey = (k: string): k is LocaleKey => LOCALE_KEY_SET.has(k);
 
 declare global { const __BUILD_SHA__: string; }

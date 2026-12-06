@@ -1,36 +1,16 @@
-/*
-* @author: potemk.in
-* @brief: Applies colored tags to chats based on their title.
-* @desc: Pure apply-based feature. Idempotent via WeakSet + per-container check.
-*/
-
 import { logger } from '../../core/logger';
 import { qsa } from '../../core/dom';
-import { OFFSETS } from '../../offsets';
+import { OFFSETS } from '../../config';
 import { getChatTags, getTagByChatName, saveChatTags } from './storage';
 import { ChatTag } from './types';
 
 let isEnabled = false;
 let processed = new WeakSet<HTMLElement>();
 
-const CHAT_SELS = [
-    OFFSETS.classes.chatItem,
-    '.wrapper.svelte-q2jdqb',
-    '.cell.svelte-q2jdqb',
-];
-
-const TITLE_SELS = [
-    OFFSETS.classes.chatItemTitle,
-    '.cell .title.svelte-q2jdqb .text.svelte-1riu5uh',
-    '.cell .title .text',
-    '.title .text',
-];
-
-const CONTAINER_SELS = [
-    '.cell .title.svelte-q2jdqb',
-    '.cell .title',
-    '.title',
-];
+const CHAT_SELS = [OFFSETS.classes.chatItem, '.wrapper.svelte-q2jdqb', '.cell.svelte-q2jdqb'];
+const TITLE_SELS = [OFFSETS.classes.chatItemTitle, '.cell .title.svelte-q2jdqb .text.svelte-1riu5uh', '.cell .title .text', '.title .text'];
+const CONTAINER_SELS = ['.cell .title.svelte-q2jdqb', '.cell .title', '.title'];
+const TAG_CLASS = 'kmod-chat-tag';
 
 function findChats(): HTMLElement[] {
     for (const s of CHAT_SELS) {
@@ -43,10 +23,12 @@ function findChats(): HTMLElement[] {
 function getTitle(el: HTMLElement): string {
     for (const s of TITLE_SELS) {
         const t = el.querySelector(s);
-        if (t) return t.textContent?.trim() || '';
+        if (t) {
+            const txt = t.textContent?.trim();
+            if (txt) return txt;
+        }
     }
-    const t = el.querySelector('.title');
-    return t ? t.textContent?.trim() || '' : '';
+    return el.querySelector('.title')?.textContent?.trim() || '';
 }
 
 function getContainer(el: HTMLElement): HTMLElement | null {
@@ -59,14 +41,8 @@ function getContainer(el: HTMLElement): HTMLElement | null {
 
 function makeTag(tag: ChatTag): HTMLElement {
     const el = document.createElement('span');
-    el.className = 'kmod-chat-tag';
-    el.style.cssText = `
-        display:inline-block;font-size:10px;font-weight:700;color:#fff;
-        background:${tag.color};padding:2px 10px;border-radius:12px;
-        margin-left:8px;letter-spacing:0.3px;text-transform:uppercase;
-        vertical-align:middle;line-height:18px;user-select:none;flex-shrink:0;
-        box-shadow:0 2px 8px rgba(0,0,0,0.15);
-    `;
+    el.className = TAG_CLASS;
+    el.style.cssText = `display:inline-block;font-size:10px;font-weight:700;color:#fff;background:${tag.color};padding:2px 10px;border-radius:12px;margin-left:8px;letter-spacing:.3px;text-transform:uppercase;vertical-align:middle;line-height:18px;user-select:none;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.15)`;
     el.textContent = tag.tagName;
     el.title = `Тег: ${tag.tagName}\nЧат: ${tag.chatName}`;
     return el;
@@ -80,10 +56,9 @@ function applyTag(chat: HTMLElement): boolean {
     if (!tag) return false;
     const container = getContainer(chat);
     if (!container) return false;
-    if (container.querySelector('.kmod-chat-tag')) { processed.add(chat); return false; }
+    if (container.querySelector('.' + TAG_CLASS)) { processed.add(chat); return false; }
     container.appendChild(makeTag(tag));
     processed.add(chat);
-    logger.debug(`🏷️ Tag "${tag.tagName}" applied to: ${title}`);
     return true;
 }
 
@@ -92,13 +67,11 @@ function processPage(): void {
     if (!s.enabled || s.tags.length === 0) return;
     const chats = findChats();
     if (chats.length === 0) return;
-    let applied = 0;
-    for (const c of chats) if (applyTag(c)) applied++;
-    if (applied > 0) logger.debug(`🏷️ Applied ${applied} chat tags`);
+    for (const c of chats) applyTag(c);
 }
 
 function removeAll(): void {
-    document.querySelectorAll('.kmod-chat-tag').forEach(e => e.remove());
+    for (const e of qsa<HTMLElement>('.' + TAG_CLASS)) e.remove();
     processed = new WeakSet();
 }
 
@@ -112,7 +85,6 @@ export function enable(): void {
     isEnabled = true;
     const s = getChatTags();
     if (!s.enabled) { s.enabled = true; saveChatTags(s); }
-    logger.info('🏷️ Chat tags enabled');
     processPage();
 }
 
@@ -122,7 +94,6 @@ export function disable(): void {
     const s = getChatTags();
     if (s.enabled) { s.enabled = false; saveChatTags(s); }
     removeAll();
-    logger.info('🏷️ Chat tags disabled');
 }
 
 export function toggle(): boolean {

@@ -43,8 +43,8 @@ const FEATURE_SECTION_MAP: Record<string, string> = {
     replaceMax: 'other',
     logView: 'other',
     messageDots: 'appearance',
+    betterVoice: 'media',
 };
-
 const CSS = `
 @keyframes kmodFadeScale{from{opacity:0;transform:scale(.97) translateY(6px)}to{opacity:1;transform:scale(1) translateY(0)}}
 .kmod-settings-overlay{position:fixed;inset:0;background:rgba(10,10,15,0.85);display:flex;justify-content:center;align-items:center;z-index:999999;animation:kmodFadeScale ${ANIM_DURATION}ms ease;backdrop-filter:blur(4px)}

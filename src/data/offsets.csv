@@ -1,0 +1,112 @@
+path;value
+classes.name;span.text.svelte-1riu5uh
+classes.phone;description.weight-400.text-align-left.text-tertiary
+classes.settingsTab;.settingsTab.svelte-6bkz6t
+classes.photoContainer;.content.svelte-2k9gk6
+classes.mover;.mover.svelte-17vzkrm
+classes.headerTitle;#aside-header-title
+classes.stories;.storiesStack.svelte-1rr6jx2
+classes.storyItem;.storiesStack .avatarStoryRingWrapper.svelte-6ybo81
+classes.phoneElement;.phone.svelte-6bkz6t
+classes.sferumButton;.item.svelte-6bkz6t
+classes.chatList;.scrollable .content .item.svelte-rg2upy
+classes.chatItem;.wrapper.svelte-q2jdqb
+classes.chatItemSelected;.wrapper.svelte-q2jdqb .cell--selected
+classes.chatItemTitle;.cell .title.svelte-q2jdqb .text.svelte-1riu5uh
+classes.chatItemMessage;.cell .text.svelte-q2jdqb
+classes.chatItemAvatar;.avatar.svelte-1gp4c0a .avatarImage
+classes.chatItemBadge;.cell .indicator .badgeIcon
+classes.chatItemTime;.cell .time.svelte-q2jdqb
+classes.chatItemPinnedIcon;.cell .pinned.svelte-q2jdqb
+classes.chatItemMenuButton;.actions .menuButton.svelte-q2jdqb
+classes.chatItemReadMarker;.cell .readMarker.svelte-q2jdqb
+classes.mainChatMessage;.block .messageWrapper .message.svelte-1kh0oxy
+classes.mainChatMessageIncoming;.message[data-bubbles-variant="incoming"]
+classes.mainChatMessageOutgoing;.message[data-bubbles-variant="outgoing"]
+classes.mainChatMessageText;.text.svelte-1htnb3l
+classes.mainChatMessageMeta;.meta.svelte-1htnb3l
+classes.mainChatMessageTime;.meta.svelte-13lobfv .text
+classes.mainChatMessageStatus;.meta .indicators.svelte-13lobfv svg
+classes.mainChatMessageReactions;.reactions.svelte-xkv7l2
+classes.mainChatMessageReply;.mark.svelte-m3np2o
+classes.mainChatMessageSticker;.sticker.svelte-19cataq
+classes.mainChatMessageVoice;.attachAudio.svelte-15vy73c
+classes.mainChatMessageImage;.media .grid .tile .image
+classes.mainChatDateSeparator;.capsule.svelte-3850xr
+classes.mainChatScrollButton;.scrollButtonContainer .button.svelte-1snxxha
+classes.profileButton;.main.svelte-1hrr6vf.content--clickable
+classes.headerBackButton;.header .button--small .content svg
+classes.callAudioButton;.header .actions .button:first-child
+classes.callVideoButton;.header .actions .button:nth-child(2)
+classes.searchButton;.header .actions .button:nth-child(3)
+classes.navigationButtonAll;.navigation .item:first-child .button
+classes.navigationButtonContacts;.navigation .bottomGroup .button:nth-child(1)
+classes.navigationButtonCalls;.navigation .bottomGroup .button:nth-child(2)
+classes.navigationButtonSettings;.navigation .settings .button
+classes.composer;.composer.svelte-nwz8cp
+classes.messageBubble;.message.svelte-1htnb3l
+classes.composerInput;.contenteditable.svelte-1k31az8
+classes.composerSendButton;.btn.svelte-nwz8cp .button--primary
+classes.composerStickerButton;.btn.svelte-nwz8cp .button .content svg use[href="#icon_sticker"]
+classes.composerVoiceButton;.btn.svelte-nwz8cp .button .content svg use[href="#icon_microphone"]
+classes.composerAttachButton;.btn.svelte-nwz8cp .button .content svg use[href="#icon_attachment"]
+classes.attachAudio;.attachAudio.svelte-15vy73c
+classes.voiceTranscription;.transcription.svelte-15vy73c
+classes.voiceDuration;.duration.svelte-15vy73c
+classes.voiceToggle;button.svelte-6w0456
+texts.sferum;Войти в Cферум
+texts.settings;Settings
+texts.settingsRu;Настройки
+storage.prefix;kmod_
+storage.keys.hideStories;hideStories
+storage.keys.hideSferum;hideSferum
+storage.keys.replaceTitle;replaceTitle
+storage.keys.hidePhone;hidePhone
+storage.keys.blockAnalytics;blockAnalytics
+storage.keys.showCrown;showCrown
+storage.keys.showMetadata;showMetadata
+storage.keys.replaceMax;replaceMax
+storage.keys.language;language
+tracer.patterns;apptracer
+tracer.patterns;tracer
+tracer.patterns;analytics
+tracer.patterns;telemetry
+tracer.patterns;sdk-api.apptracer.ru
+tracer.patterns;crash_token
+tracer.patterns;track_session
+tracer.patterns;uploadBatch
+tracer.patterns;uploadSession
+tracer.patterns;uploadSessionInfo
+tracer.patterns;setRunning
+tracer.patterns;tracerMain
+tracer.patterns;TracerSDK2
+tracer.patterns;t.instance
+tracer.patterns;perf/upload
+tracer.storageKeys;device
+tracer.storageKeys;session
+tracer.storageKeys;user
+tracer.storageKeys;uuid
+tracer.storageKeys;id
+tracer.globalObjects;TracerSDK2
+tracer.globalObjects;tracerMain
+tracer.globalObjects;instance
+tracer.globalObjects;Tracer
+tracer.globalObjects;tracer
+tracer.globalObjects;at
+tracer.globalObjects;ot
+tracer.globalObjects;ct
+tracer.globalObjects;mn
+tracer.globalObjects;pte
+tracer.globalObjects;Rte
+tracer.globalObjects;vte
+tracer.globalObjects;cne
+tracer.globalObjects;Pre
+tracer.globalObjects;vme
+tracer.globalObjects;Wz
+tracer.globalObjects;uploadSessionInfo
+tracer.globalObjects;setRunning
+tracer.globalObjects;lne
+tracer.globalObjects;une
+tracer.globalObjects;l
+tracer.globalObjects;upload
+tracer.globalObjects;pte

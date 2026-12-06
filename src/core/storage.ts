@@ -7,7 +7,8 @@
 export type StorageKey =
     | 'hideStories' | 'hideSferum' | 'replaceTitle' | 'hidePhone'
     | 'blockAnalytics' | 'showCrown' | 'showMetadata' | 'replaceMax'
-    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha' | 'messageDots';
+    | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha' | 'messageDots'
+    | 'betterVoice';
 
 interface Settings {
     hideStories: boolean;
@@ -21,12 +22,13 @@ interface Settings {
     language: 'ru' | 'en';
     logView: boolean;
     messageDots: boolean;
+    betterVoice: boolean;
 }
 
 const DEFAULTS: Settings = {
     hideStories: false, hideSferum: false, replaceTitle: false, hidePhone: false,
     blockAnalytics: false, showCrown: false, showMetadata: false, replaceMax: false,
-    language: 'ru', logView: false, messageDots: false,
+    language: 'ru', logView: false, messageDots: false, betterVoice: false,
 };
 
 const PREFIX = 'kmod_';
@@ -92,7 +94,7 @@ function getAllSettings(): Settings {
         language: getValue<'ru' | 'en'>('language') || 'ru',
         logView: getBooleanValue('logView'),
         messageDots: getBooleanValue('messageDots'),
-
+        betterVoice: getBooleanValue('betterVoice'),
     };
 }
 
@@ -122,6 +124,7 @@ function clearAllStorage(): void {
         'hideStories', 'hideSferum', 'replaceTitle', 'hidePhone',
         'blockAnalytics', 'showCrown', 'showMetadata', 'replaceMax',
         'language', 'logView', 'fontFamily', 'chatTags', 'templates',
+        'betterVoice',
     ] as StorageKey[]) removeValue(k);
 }
 
