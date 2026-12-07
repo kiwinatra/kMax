@@ -1,3 +1,4 @@
+// scripts/utils.ts
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -55,7 +56,9 @@ function header() {
 // @author       ${c.author}
 // @match        *://*.${c.site}/*
 // @match        *://${c.site}/*
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @grant        unsafeWindow
+// @connect      raw.githubusercontent.com
 // @run-at       document-start
 // ==/UserScript==
 

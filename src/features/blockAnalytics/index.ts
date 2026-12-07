@@ -1,5 +1,13 @@
+/*
+* @author: potemk.in
+* @brief: Replaces AppTracer SDK identifiers with fake ones.
+* @desc: Works inside Tampermonkey sandbox by patching unsafeWindow APIs directly.
+*/
+
 import { logger } from '../../core/logger';
 import { storage } from '../../core/storage';
+
+declare const unsafeWindow: Window & typeof globalThis;
 
 const URL_PATTERNS = [
     'apptracer.ru', 'apptracer.', 'sdk-api.apptracer.ru', '/perf/upload',
@@ -17,8 +25,6 @@ const GLOBALS = ['TracerSDK2', 'TracerSDK', 'tracerMain', 'Tracer', 'tracer', 't
 const PROTECTED = ['kmod_', 'kmod-'];
 const GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const ID_KEYS = ['sessionUuid', 'deviceId', 'sessionId', 'userId'];
-
-const ID_RE = new RegExp(`^${'[xy]'.repeat(0)}|`, '');
 
 let isBlocking = false;
 let fakeDevice = '';
@@ -59,18 +65,21 @@ function native<T extends Function>(fn: T, name: string): T {
 
 function installToString(): void {
     if (origToString) return;
-    origToString = Function.prototype.toString;
+    origToString = unsafeWindow.Function.prototype.toString;
     const guard = function toString(this: Function) {
         const f = FAKE_SRC.get(this);
         return f !== undefined ? f : origToString!.call(this);
     };
     FAKE_SRC.set(guard, 'function toString() { [native code] }');
     try { Object.defineProperty(guard, 'name', { value: 'toString', configurable: true }); } catch {}
-    Function.prototype.toString = guard;
+    unsafeWindow.Function.prototype.toString = guard;
 }
 
 function restoreToString(): void {
-    if (origToString) { Function.prototype.toString = origToString; origToString = null; }
+    if (origToString) { 
+        unsafeWindow.Function.prototype.toString = origToString; 
+        origToString = null; 
+    }
 }
 
 function uid(): string {
@@ -137,16 +146,19 @@ function rewriteBody<T>(body: T): T {
 function patchXHR(): void {
     if (!orig) return;
     const oo = orig.xhrOpen, os = orig.xhrSend, oh = orig.xhrSetHeader;
-    XMLHttpRequest.prototype.open = native(function open(this: XMLHttpRequest, method: string, url: string | URL, ...rest: any[]) {
+    
+    unsafeWindow.XMLHttpRequest.prototype.open = native(function open(this: XMLHttpRequest, method: string, url: string | URL, ...rest: any[]) {
         try { xhrMeta.set(this, { url: String(url) }); } catch {}
         return (oo as any).apply(this, [method, url, ...rest]);
     }, 'open') as any;
-    XMLHttpRequest.prototype.setRequestHeader = native(function setRequestHeader(this: XMLHttpRequest, h: string, v: string) {
+
+    unsafeWindow.XMLHttpRequest.prototype.setRequestHeader = native(function setRequestHeader(this: XMLHttpRequest, h: string, v: string) {
         const m = xhrMeta.get(this);
         if (m && isUrl(m.url)) return;
         return oh.call(this, h, v);
     }, 'setRequestHeader') as any;
-    XMLHttpRequest.prototype.send = native(function send(this: XMLHttpRequest, body?: any) {
+
+    unsafeWindow.XMLHttpRequest.prototype.send = native(function send(this: XMLHttpRequest, body?: any) {
         const m = xhrMeta.get(this);
         if (m && isUrl(m.url)) {
             blockCount++; reqCount++;
@@ -160,7 +172,8 @@ function patchXHR(): void {
 function patchFetch(): void {
     if (!orig) return;
     const of = orig.fetch;
-    window.fetch = native(function fetch(this: Window | undefined, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    
+    unsafeWindow.fetch = native(function fetch(this: Window | undefined, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
         let url = '';
         try {
             url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
@@ -182,7 +195,8 @@ function patchFetch(): void {
 function patchBeacon(): void {
     if (!orig) return;
     const ob = orig.beacon;
-    navigator.sendBeacon = native(function sendBeacon(this: Navigator | undefined, url: string | URL, data?: any): boolean {
+    
+    unsafeWindow.navigator.sendBeacon = native(function sendBeacon(this: Navigator | undefined, url: string | URL, data?: any): boolean {
         const u = String(url);
         if (isUrl(u)) { reqCount++; blockCount++; logger.debug(`BEACON → ${u}`); }
         return Reflect.apply(ob, this as any, [url, data]);
@@ -193,7 +207,7 @@ function patchImage(): void {
     const d = orig?.imageSrc;
     if (!d?.get || !d?.set) return;
     try {
-        Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        Object.defineProperty(unsafeWindow.HTMLImageElement.prototype, 'src', {
             get: native(function src(this: HTMLImageElement) { return d.get!.call(this); }, 'src'),
             set: native(function src(this: HTMLImageElement, v: string) {
                 if (isUrl(String(v))) {
@@ -209,10 +223,10 @@ function patchImage(): void {
 }
 
 function patchWS(): void {
-    if (typeof WebSocket === 'undefined' || !orig?.wsSend) return;
+    if (typeof unsafeWindow.WebSocket === 'undefined' || !orig?.wsSend) return;
     const os = orig.wsSend;
     try {
-        WebSocket.prototype.send = native(function send(this: WebSocket, data: any) {
+        unsafeWindow.WebSocket.prototype.send = native(function send(this: WebSocket, data: any) {
             try {
                 if (isUrl(this.url)) { reqCount++; blockCount++; logger.debug(`WS → ${this.url}`); }
             } catch {}
@@ -223,7 +237,7 @@ function patchWS(): void {
 
 function installCleaner(): () => void {
     const kill = (): void => {
-        for (const s of [localStorage, sessionStorage]) {
+        for (const s of [unsafeWindow.localStorage, unsafeWindow.sessionStorage]) {
             try {
                 const doomed: string[] = [];
                 for (let i = 0, n = s.length; i < n; i++) {
@@ -235,12 +249,12 @@ function installCleaner(): () => void {
         }
     };
     const onStorage = (e: StorageEvent): void => { if (e.key && isStorageKey(e.key)) kill(); };
-    window.addEventListener('storage', onStorage);
-    const interval = window.setInterval(kill, 300);
+    unsafeWindow.addEventListener('storage', onStorage);
+    const interval = unsafeWindow.setInterval(kill, 300);
     kill();
     return () => {
-        window.removeEventListener('storage', onStorage);
-        window.clearInterval(interval);
+        unsafeWindow.removeEventListener('storage', onStorage);
+        unsafeWindow.clearInterval(interval);
     };
 }
 
@@ -248,7 +262,7 @@ function patchCookies(): void {
     const d = orig?.cookieDesc;
     if (!d?.get || !d?.set) return;
     try {
-        Object.defineProperty(document, 'cookie', {
+        Object.defineProperty(unsafeWindow.document, 'cookie', {
             get: native(function get(this: Document) {
                 const c = d.get!.call(this);
                 if (typeof c !== 'string') return c;
@@ -265,7 +279,7 @@ function patchCookies(): void {
 
 function killGlobals(): void {
     if (!orig) return;
-    const w = window as any;
+    const w = unsafeWindow as any;
     for (const n of GLOBALS) {
         try {
             if (typeof w[n] === 'undefined') continue;
@@ -277,7 +291,7 @@ function killGlobals(): void {
 
 function restoreGlobals(): void {
     if (!orig) return;
-    const w = window as any;
+    const w = unsafeWindow as any;
     for (const [n, v] of orig.globals) {
         try { w[n] = v; } catch {}
     }
@@ -289,8 +303,8 @@ const CONSOLE_FILTER = ['apptracer', 'TracerSDK', 'setRequestHeader', 'state mus
 
 function patchConsole(): void {
     if (origErr) return;
-    origErr = console.error;
-    console.error = native(function error(this: Console | undefined, ...args: unknown[]) {
+    origErr = unsafeWindow.console.error;
+    unsafeWindow.console.error = native(function error(this: Console | undefined, ...args: unknown[]) {
         const s = args.map(String).join(' ');
         for (const f of CONSOLE_FILTER) if (s.includes(f)) return;
         Reflect.apply(origErr!, this as any, args as any);
@@ -298,19 +312,19 @@ function patchConsole(): void {
 }
 
 function restoreConsole(): void {
-    if (origErr) { console.error = origErr; origErr = null; }
+    if (origErr) { unsafeWindow.console.error = origErr; origErr = null; }
 }
 
 function purgeCookies(): void {
     const set = orig?.cookieDesc?.set;
     if (!set) return;
     try {
-        const c = document.cookie;
+        const c = unsafeWindow.document.cookie;
         if (!c) return;
         for (const x of c.split(';')) {
             const name = x.trim().split('=')[0] || '';
             if (isCookie(name)) {
-                try { set.call(document, `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`); } catch {}
+                try { set.call(unsafeWindow.document, `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`); } catch {}
             }
         }
     } catch {}
@@ -324,14 +338,14 @@ export function enable(): void {
     reqCount = 0; blockCount = 0;
 
     orig = {
-        xhrOpen: XMLHttpRequest.prototype.open,
-        xhrSend: XMLHttpRequest.prototype.send,
-        xhrSetHeader: XMLHttpRequest.prototype.setRequestHeader,
-        fetch: window.fetch,
-        beacon: navigator.sendBeacon,
-        imageSrc: Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'),
-        wsSend: typeof WebSocket !== 'undefined' ? WebSocket.prototype.send : undefined,
-        cookieDesc: Object.getOwnPropertyDescriptor(Document.prototype, 'cookie') || Object.getOwnPropertyDescriptor(document, 'cookie'),
+        xhrOpen: unsafeWindow.XMLHttpRequest.prototype.open,
+        xhrSend: unsafeWindow.XMLHttpRequest.prototype.send,
+        xhrSetHeader: unsafeWindow.XMLHttpRequest.prototype.setRequestHeader,
+        fetch: unsafeWindow.fetch,
+        beacon: unsafeWindow.navigator.sendBeacon,
+        imageSrc: Object.getOwnPropertyDescriptor(unsafeWindow.HTMLImageElement.prototype, 'src'),
+        wsSend: typeof unsafeWindow.WebSocket !== 'undefined' ? unsafeWindow.WebSocket.prototype.send : undefined,
+        cookieDesc: Object.getOwnPropertyDescriptor(unsafeWindow.Document.prototype, 'cookie') || Object.getOwnPropertyDescriptor(unsafeWindow.document, 'cookie'),
         globals: new Map(),
     };
 
@@ -350,14 +364,14 @@ export function disable(): void {
 
     if (orig) {
         const o = orig;
-        try { XMLHttpRequest.prototype.open = o.xhrOpen; } catch {}
-        try { XMLHttpRequest.prototype.send = o.xhrSend; } catch {}
-        try { XMLHttpRequest.prototype.setRequestHeader = o.xhrSetHeader; } catch {}
-        try { window.fetch = o.fetch; } catch {}
-        try { navigator.sendBeacon = o.beacon; } catch {}
-        try { if (o.imageSrc) Object.defineProperty(HTMLImageElement.prototype, 'src', o.imageSrc); } catch {}
-        try { if (o.wsSend && typeof WebSocket !== 'undefined') WebSocket.prototype.send = o.wsSend; } catch {}
-        try { if (o.cookieDesc) Object.defineProperty(document, 'cookie', o.cookieDesc); } catch {}
+        try { unsafeWindow.XMLHttpRequest.prototype.open = o.xhrOpen; } catch {}
+        try { unsafeWindow.XMLHttpRequest.prototype.send = o.xhrSend; } catch {}
+        try { unsafeWindow.XMLHttpRequest.prototype.setRequestHeader = o.xhrSetHeader; } catch {}
+        try { unsafeWindow.fetch = o.fetch; } catch {}
+        try { unsafeWindow.navigator.sendBeacon = o.beacon; } catch {}
+        try { if (o.imageSrc) Object.defineProperty(unsafeWindow.HTMLImageElement.prototype, 'src', o.imageSrc); } catch {}
+        try { if (o.wsSend && typeof unsafeWindow.WebSocket !== 'undefined') unsafeWindow.WebSocket.prototype.send = o.wsSend; } catch {}
+        try { if (o.cookieDesc) Object.defineProperty(unsafeWindow.document, 'cookie', o.cookieDesc); } catch {}
         restoreConsole();
         restoreGlobals();
         orig = null;
@@ -365,7 +379,7 @@ export function disable(): void {
 
     restoreToString();
     reqCount = 0; blockCount = 0;
-    logger.info('AppTracer unblocked (refresh recommended)');
+    logger.info('AppTracer unblocked');
 }
 
 export function toggle(): boolean {
