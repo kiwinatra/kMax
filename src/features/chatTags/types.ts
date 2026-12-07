@@ -1,12 +1,12 @@
 export interface ChatTag {
     id: string;
-    chatName: string;
     tagName: string;
+    chatName: string;
     color: string;
     createdAt: number;
 }
 
-export interface ChatTagSettings {
-    tags: ChatTag[];
+export interface ChatTagsState {
     enabled: boolean;
+    tags: ChatTag[];
 }

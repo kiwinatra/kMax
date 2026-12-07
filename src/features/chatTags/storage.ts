@@ -1,69 +1,113 @@
 /*
 * @author: potemk.in
-* @brief: Persistence for chat tags.
+* @brief: Persistence for chat tags with cached validation.
+* @desc: Tags are validated once on read, cached until the next save.
+*       This avoids re-running regex on every getChatTags() call.
 */
 
 import { storage } from '../../core/storage';
-import { ChatTag, ChatTagSettings } from './types';
+import { logger } from '../../core/logger';
+import type { ChatTag, ChatTagsState } from './types';
 
-const KEY = 'chatTags';
+const STORAGE_KEY = 'chatTags';
+const DEFAULT_COLOR = '#888888';
+const COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+const MAX_TAG_NAME = 32;
+const MAX_CHAT_NAME = 128;
 
-const def = (): ChatTagSettings => ({ tags: [], enabled: false });
+const EMPTY: ChatTagsState = { enabled: false, tags: [] };
 
-export function getChatTags(): ChatTagSettings {
-    try {
-        const d = storage.get<ChatTagSettings>(KEY);
-        if (d && Array.isArray(d.tags)) {
-            return { tags: d.tags, enabled: typeof d.enabled === 'boolean' ? d.enabled : false };
-        }
-    } catch {}
-    return def();
+let cached: ChatTagsState | null = null;
+
+function isValidColor(c: unknown): c is string {
+    return typeof c === 'string' && COLOR_RE.test(c);
 }
 
-export function saveChatTags(s: ChatTagSettings): void {
-    storage.set(KEY, s);
+function isValidTag(t: unknown): t is ChatTag {
+    if (!t || typeof t !== 'object') return false;
+    const o = t as Record<string, unknown>;
+    if (typeof o.id !== 'string' || !o.id) return false;
+    if (typeof o.tagName !== 'string' || !o.tagName || o.tagName.length > MAX_TAG_NAME) return false;
+    if (typeof o.chatName !== 'string' || !o.chatName || o.chatName.length > MAX_CHAT_NAME) return false;
+    if (typeof o.createdAt !== 'number') return false;
+    return true;
 }
 
-export function addTag(tag: ChatTag): void {
-    const s = getChatTags();
-    s.tags.push(tag);
-    saveChatTags(s);
+function sanitizeTag(t: ChatTag): ChatTag {
+    return {
+        id: t.id,
+        tagName: t.tagName,
+        chatName: t.chatName,
+        color: isValidColor(t.color) ? t.color : DEFAULT_COLOR,
+        createdAt: t.createdAt,
+    };
+}
+
+function loadState(): ChatTagsState {
+    const raw = storage.get<unknown>(STORAGE_KEY);
+    if (!raw || typeof raw !== 'object') return { ...EMPTY };
+
+    const data = raw as Record<string, unknown>;
+    const enabled = Boolean(data.enabled);
+    const tags = Array.isArray(data.tags)
+        ? data.tags.filter(isValidTag).map(sanitizeTag)
+        : [];
+
+    return { enabled, tags };
+}
+
+export function getChatTags(): ChatTagsState {
+    if (!cached) cached = loadState();
+    return cached;
+}
+
+export function saveChatTags(state: ChatTagsState): void {
+    const safe: ChatTagsState = {
+        enabled: Boolean(state.enabled),
+        tags: (state.tags || []).filter(isValidTag).map(sanitizeTag),
+    };
+    cached = safe;
+    storage.set(STORAGE_KEY, safe);
+}
+
+export function addTag(tag: Omit<ChatTag, 'id'>): ChatTag | null {
+    const temp: ChatTag = { ...tag, id: 'temp' };
+    if (!isValidTag(temp)) {
+        logger.warn('Invalid tag data, refusing to add');
+        return null;
+    }
+
+    const newTag: ChatTag = {
+        ...tag,
+        id: Math.random().toString(36).slice(2),
+        color: isValidColor(tag.color) ? tag.color : DEFAULT_COLOR,
+        createdAt: tag.createdAt || Date.now(),
+    };
+
+    const state = getChatTags();
+    saveChatTags({ enabled: state.enabled, tags: [...state.tags, newTag] });
+    return newTag;
 }
 
 export function removeTag(id: string): void {
-    const s = getChatTags();
-    s.tags = s.tags.filter(t => t.id !== id);
-    saveChatTags(s);
+    const state = getChatTags();
+    saveChatTags({ 
+        enabled: state.enabled, 
+        tags: state.tags.filter((t: ChatTag) => t.id !== id) 
+    });
 }
 
-export function updateTag(id: string, updates: Partial<ChatTag>): void {
-    const s = getChatTags();
-    const i = s.tags.findIndex(t => t.id === id);
-    if (i === -1) return;
-    s.tags[i] = { ...s.tags[i], ...updates };
-    saveChatTags(s);
+export function getTagByChatName(chatName: string): ChatTag | undefined {
+    const state = getChatTags();
+    if (state.tags.length === 0) return undefined;
+    const normalized = chatName.trim().toLowerCase();
+    if (!normalized) return undefined;
+    for (const t of state.tags) {
+        if (t.chatName.trim().toLowerCase() === normalized) return t;
+    }
+    return undefined;
 }
 
-export function getTagByChatName(name: string): ChatTag | undefined {
-    if (!name) return undefined;
-    const lower = name.toLowerCase();
-    return getChatTags().tags.find(t => t.chatName.toLowerCase() === lower);
-}
-
-export function getTagsByChatName(name: string): ChatTag[] {
-    if (!name) return [];
-    const lower = name.toLowerCase();
-    return getChatTags().tags.filter(t => t.chatName.toLowerCase().includes(lower));
-}
-
-export function getAllTags(): ChatTag[] {
-    return getChatTags().tags;
-}
-
-export function clearAllTags(): void {
-    saveChatTags(def());
-}
-
-export function generateTagId(): string {
-    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+export function invalidateChatTagsCache(): void {
+    cached = null;
 }

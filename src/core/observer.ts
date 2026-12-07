@@ -2,6 +2,8 @@
 * @author: potemk.in
 * @brief: Centralized DOM mutation observer with rAF batching.
 * @desc: Single global MutationObserver dispatching batched callbacks once per frame.
+*       Observes <body>, not <html> — head mutations (title, styles, meta) are
+*       ignored to avoid triggering the entire feature chain on every SPA nav.
 */
 
 export interface ObserverBatch {
@@ -20,7 +22,7 @@ interface Subscriber {
 }
 
 let observer: MutationObserver | null = null;
-let subs = new Set<Subscriber>();
+const subs = new Set<Subscriber>();
 let nextId = 1;
 let rafId: number | null = null;
 let idleTimer: number | null = null;
@@ -33,13 +35,13 @@ let pRec: MutationRecord[] = [];
 let pDirty = false;
 
 const IDLE_TIMEOUT = 10000;
-const MAX_NODES = 2000;
+const MAX_NODES = 1000;
 
 const OPTIONS: MutationObserverInit = {
-    childList: true, 
-    subtree: true, 
+    childList: true,
+    subtree: true,
     characterData: true,
-    attributes: true, 
+    attributes: true,
     attributeFilter: ['class', 'style', 'src'],
 };
 
@@ -48,7 +50,7 @@ export function watchDOM(cb: ObserverCallback, filterSelectors?: string[]): () =
     subs.add(sub);
     start();
     resetIdle();
-    
+
     return () => {
         subs.delete(sub);
         if (subs.size === 0) stop();
@@ -68,12 +70,25 @@ export function unwatchDOM(cb?: ObserverCallback): void {
 
 function start(): void {
     if (observer) return;
-    if (!document.documentElement) return;
-    
+
+    if (!document.body) {
+        // document.body может быть null при @run-at document-start.
+        // Ждём его появления в <html> и стартуем наблюдение.
+        const waitBody = new MutationObserver(() => {
+            if (document.body) {
+                waitBody.disconnect();
+                start();
+            }
+        });
+        waitBody.observe(document.documentElement, { childList: true });
+        return;
+    }
+
     try {
         observer = new MutationObserver(onMut);
-        // Наблюдаем за documentElement, а не body, чтобы работать даже при @run-at document-start
-        observer.observe(document.documentElement, OPTIONS);
+        // Наблюдаем именно за body: <head> меняется на каждой навигации Svelte,
+        // и эти мутации фичам не нужны.
+        observer.observe(document.body, OPTIONS);
     } catch (e) {
         console.error('[KMOD] Observer start failed:', e);
         observer = null;
@@ -81,17 +96,17 @@ function start(): void {
 }
 
 function stop(): void {
-    if (observer) { 
-        try { observer.disconnect(); } catch {} 
-        observer = null; 
+    if (observer) {
+        try { observer.disconnect(); } catch {}
+        observer = null;
     }
     pAdded = []; pChar = []; pAttr = []; pRec = []; pDirty = false;
-    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+    if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+    if (idleTimer !== null) { clearTimeout(idleTimer); idleTimer = null; }
 }
 
 function resetIdle(): void {
-    if (idleTimer) clearTimeout(idleTimer);
+    if (idleTimer !== null) clearTimeout(idleTimer);
     idleTimer = window.setTimeout(() => {
         idleTimer = null;
         if ((subs.size === 0 || document.visibilityState === 'hidden') && observer) {
@@ -103,48 +118,61 @@ function resetIdle(): void {
 function onMut(records: MutationRecord[]): void {
     if (updating) return;
     resetIdle();
-    
+
+    let hasUseful = false;
+
     for (const r of records) {
         if (r.type === 'childList') {
             for (const n of r.addedNodes) {
-                if (pAdded.length < MAX_NODES) pAdded.push(n);
+                if (pAdded.length >= MAX_NODES) break;
+                pAdded.push(n);
+                hasUseful = true;
             }
         } else if (r.type === 'characterData' && r.target) {
-            if (pChar.length < MAX_NODES) pChar.push(r.target);
+            if (pChar.length < MAX_NODES) {
+                pChar.push(r.target);
+                hasUseful = true;
+            }
         } else if (r.type === 'attributes' && r.target instanceof Element) {
-            if (pAttr.length < MAX_NODES) pAttr.push(r.target);
+            if (pAttr.length < MAX_NODES) {
+                pAttr.push(r.target);
+                hasUseful = true;
+            }
         }
         if (pRec.length < MAX_NODES) pRec.push(r);
     }
-    
+
+    // Если нечего рассылать — не дёргаем rAF и не тратим кадр
+    if (!hasUseful) return;
+
     pDirty = true;
-    if (!rafId) rafId = requestAnimationFrame(flush);
+    if (rafId === null) rafId = requestAnimationFrame(flush);
 }
 
 function flush(): void {
     rafId = null;
     if (!pDirty) return;
-    
+
     const batch: ObserverBatch = {
-        addedNodes: pAdded, 
+        addedNodes: pAdded,
         characterDataNodes: pChar,
-        attributeNodes: pAttr, 
+        attributeNodes: pAttr,
         records: pRec,
     };
-    
-    pAdded = []; 
-    pChar = []; 
-    pAttr = []; 
-    pRec = []; 
-    pDirty = false;
-    
-    const snap = Array.from(subs);
-    for (const s of snap) {
+
+    pAdded = []; pChar = []; pAttr = []; pRec = []; pDirty = false;
+
+    // Быстрый выход: если нет addedNodes, фильтрованным фичам делать нечего.
+    // unfiltered-фичи всё равно получат batch, но это их ответственность.
+    for (const s of Array.from(subs)) {
         try {
-            if (s.filter && s.filter.length > 0 && !matchesAny(batch.addedNodes, s.filter)) continue;
+            if (s.filter && s.filter.length > 0) {
+                if (batch.addedNodes.length === 0) continue;
+                if (!matchesAny(batch.addedNodes, s.filter)) continue;
+            }
             s.cb(batch);
-        } catch (e) { 
-            console.error('[KMOD] Observer cb error:', e); 
+        } catch (e) {
+            console.error('[KMOD] Observer cb error:', e);
         }
     }
 }
@@ -153,11 +181,14 @@ function matchesAny(nodes: Node[], sels: string[]): boolean {
     for (const n of nodes) {
         if (n instanceof Element) {
             for (const s of sels) {
-                try { if (n.matches(s) || n.querySelector(s)) return true; } catch {}
+                try {
+                    if (n.matches(s) || n.querySelector(s)) return true;
+                } catch {}
             }
         } else if (n.parentElement) {
+            const p = n.parentElement;
             for (const s of sels) {
-                try { if (n.parentElement.matches(s)) return true; } catch {}
+                try { if (p.matches(s)) return true; } catch {}
             }
         }
     }
