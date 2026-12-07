@@ -1,6 +1,6 @@
 {
   "name": "kmax-mod",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "Mod for max.ru with extra features",
   "private": true,
   "scripts": {

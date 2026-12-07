@@ -2,6 +2,7 @@
 * @author: potemk.in
 * @brief: App config, default settings, selectors, storage keys, validators.
 * @desc: OFFSETS/FONTS/BETA_TESTERS генерируются из /src/data/*.csv на этапе сборки.
+*       Version is injected from package.json at build time via __PKG_VERSION__.
 */
 
 export {
@@ -18,9 +19,11 @@ export type {
 
 import { OFFSETS } from 'virtual:kmod-data';
 
+declare const __PKG_VERSION__: string;
+
 export const CONFIG = {
     name: 'kMax Mod',
-    version: '1.6.2',
+    version: __PKG_VERSION__,
     author: 'kiwinatra потемкин короче',
     site: 'max.ru',
 } as const;

@@ -55,6 +55,8 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.ver.outputs.tag }}
+      channel: ${{ steps.ver.outputs.channel }}
+      build_num: ${{ steps.ver.outputs.build_num }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,55 +75,66 @@ jobs:
 
       - run: pnpm run full
 
-      - name: Verify versions match
-        run: |
-          PKG=$(node -p "require('./package.json').version")
-          SRC=$(grep -oP "version:\s*'\K[^']+" src/config.ts)
-          echo "package.json: $PKG"
-          echo "src/config.ts: $SRC"
-          if [ "$PKG" != "$SRC" ]; then
-            echo "::error::package.json ($PKG) and src/config.ts ($SRC) versions differ"
-            exit 1
-          fi
-
-      - name: Resolve version and tag
+      - name: Resolve channel, tag and build number
         id: ver
         shell: bash
         run: |
           VERSION=$(node -p "require('./package.json').version")
           echo "base=$VERSION" >> "$GITHUB_OUTPUT"
 
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            IS_PRE=true
-            CANDIDATE="v$VERSION"
-          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            CHANNEL="global"
+            CHANNEL_LABEL="Global Release"
             IS_PRE=false
-            CANDIDATE="v$VERSION"
+            TAG="v$VERSION"
+          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            CHANNEL="stable"
+            CHANNEL_LABEL="Release"
+            IS_PRE=false
+            TAG="v$VERSION"
+          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            CHANNEL="prerelease"
+            CHANNEL_LABEL="Pre-release"
+            IS_PRE=true
+            TAG="v$VERSION"
           else
-            echo "::error::Invalid version in package.json: $VERSION (expected X.Y or X.Y.Z)"
+            echo "::error::Invalid version in package.json: $VERSION (expected X.Y, X.Y.Z or X.Y.Z.N)"
             exit 1
           fi
-          echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
 
-          if git rev-parse "$CANDIDATE" >/dev/null 2>&1; then
-            N=2
-            while git rev-parse "$CANDIDATE.$N" >/dev/null 2>&1; do
-              N=$((N + 1))
-            done
-            CANDIDATE="$CANDIDATE.$N"
-            echo "Tag v$VERSION already exists, using $CANDIDATE"
+          BUILD_NUM=1
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              SUFFIX="${VERSION##*.}"
+              BUILD_NUM=$((SUFFIX + 1))
+            else
+              BUILD_NUM=2
+            fi
           fi
 
-          echo "tag=$CANDIDATE" >> "$GITHUB_OUTPUT"
-          echo "tag_no_v=${CANDIDATE#v}" >> "$GITHUB_OUTPUT"
-          echo "release_name=$CANDIDATE" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "channel_label=$CHANNEL_LABEL" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag_no_v=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "build_num=$BUILD_NUM" >> "$GITHUB_OUTPUT"
 
-      - name: Create and push tag
+          if [ "$BUILD_NUM" = "1" ]; then
+            echo "release_name=$CHANNEL_LABEL v${TAG#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "release_name=$CHANNEL_LABEL v${TAG#v} (Build #$BUILD_NUM)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push tag
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "${{ steps.ver.outputs.tag }}"
-          git push origin "${{ steps.ver.outputs.tag }}"
+          if git rev-parse "${{ steps.ver.outputs.tag }}" >/dev/null 2>&1; then
+            echo "Tag ${{ steps.ver.outputs.tag }} already exists, skipping tag creation"
+          else
+            git tag "${{ steps.ver.outputs.tag }}"
+            git push origin "${{ steps.ver.outputs.tag }}"
+          fi
 
       - name: Compute SHA-256
         id: sha
@@ -131,7 +144,7 @@ jobs:
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "size=$SIZE" >> "$GITHUB_OUTPUT"
 
-      - name: Create release
+      - name: Create or update release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
@@ -140,11 +153,31 @@ jobs:
           generate_release_notes: true
           files: build/mod.min.user.js
           body: |
-            **Version:** ${{ steps.ver.outputs.tag_no_v }}
-            **SHA-256:** `${{ steps.sha.outputs.sha }}`
-            **Size:** ${{ steps.sha.outputs.size }} bytes
+            ## ${{ steps.ver.outputs.release_name }}
 
-            Установить: скачайте `mod.min.user.js` и откройте в браузере с установленным Tampermonkey.
+            | | |
+            |---|---|
+            | **Версия** | `${{ steps.ver.outputs.tag_no_v }}` |
+            | **Канал** | ${{ steps.ver.outputs.channel_label }} |
+            | **Сборка** | #${{ steps.ver.outputs.build_num }} |
+            | **SHA-256** | `${{ steps.sha.outputs.sha }}` |
+            | **Размер** | ${{ steps.sha.outputs.size }} байт |
+
+            ### Установка
+            1. Установите [Tampermonkey](https://www.tampermonkey.net/) для вашего браузера.
+            2. Скачайте `mod.min.user.js` из вложений ниже.
+            3. Откройте файл — Tampermonkey предложит установку.
+            4. Перезагрузите max.ru.
+
+            ### Обновление
+            Если мод уже установлен, он предложит обновление автоматически при следующем запуске.
+
+            ---
+
+            **Каналы релизов:**
+            - `X.Y` — Global Release (стабильная ветка)
+            - `X.Y.Z` — Release (точечное обновление)
+            - `X.Y.Z.N` — Pre-release (тестовая сборка)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -182,13 +215,15 @@ jobs:
           path: target
 
       - name: Copy build file
-        run: cp source/build/mod.min.user.js target/
+        run: |
+          cp source/build/mod.min.user.js target/
+          cp source/build/mod.min.user.js "target/mod.min.user.js.build-${{ needs.release.outputs.build_num }}"
 
       - name: Commit and push
         working-directory: ./target
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add mod.min.user.js
-          git commit -m "build: ${{ needs.release.outputs.tag }} [skip ci]" || echo "No changes to commit"
+          git add mod.min.user.js "mod.min.user.js.build-${{ needs.release.outputs.build_num }}"
+          git commit -m "build: ${{ needs.release.outputs.tag }} (#${{ needs.release.outputs.build_num }}) [skip ci]" || echo "No changes to commit"
           git push

@@ -13,6 +13,8 @@ const dataDir = path.join(rootDir, 'src', 'data');
 const outputFile = path.join(buildDir, 'mod.user.js');
 const outputMinFile = path.join(buildDir, 'mod.min.user.js');
 
+const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf-8'));
+
 const SHA_START = '__KMOD_SHA_START__';
 const SHA_END = '__KMOD_SHA_END__';
 const SHA_STUB = SHA_START + SHA_END;
@@ -26,17 +28,16 @@ function cfg() {
     try {
         const c = fs.readFileSync(path.join(rootDir, 'src', 'config.ts'), 'utf-8');
         const n = c.match(/name:\s*['"]([^'"]+)['"]/);
-        const v = c.match(/version:\s*['"]([^'"]+)['"]/);
         const a = c.match(/author:\s*['"]([^'"]+)['"]/);
         const s = c.match(/site:\s*['"]([^'"]+)['"]/);
         return {
             name: n ? n[1] : 'kMax Mod',
-            version: v ? v[1] : '1.0.0',
+            version: pkg.version,
             author: a ? a[1] : 'kMax Team',
             site: s ? s[1] : 'max.ru',
         };
     } catch {
-        return { name: 'kMax Mod', version: '1.0.0', author: 'kMax Team', site: 'max.ru' };
+        return { name: 'kMax Mod', version: pkg.version, author: 'kMax Team', site: 'max.ru' };
     }
 }
 
@@ -101,6 +102,9 @@ function baseOptions(outfile: string, minify: boolean, sourcemap: boolean, sha: 
         platform: 'browser',
         target: 'es2020',
         legalComments: 'none',
+        define: {
+            __PKG_VERSION__: JSON.stringify(pkg.version),
+        },
         plugins: [
             csvDataPlugin({ dataDir }),
             shaInjectPlugin(outfile, sha),
@@ -261,7 +265,6 @@ function help() {
     console.log('build|watch|clean|header|full|dev|stats|emulate|help');
 }
 
-const cmd = process.argv[2] || 'build';
 (async () => {
     const cmd = process.argv[2] || 'build';
     switch (cmd) {
