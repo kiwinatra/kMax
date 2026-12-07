@@ -1,0 +1,194 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint & Security
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: pnpm run full
+
+      - name: Security audit
+        run: pnpm audit --audit-level=high
+        continue-on-error: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kmod-bundle
+          path: build/mod.min.user.js
+          retention-days: 7
+
+  release:
+    name: Release
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run full
+
+      - name: Verify versions match
+        run: |
+          PKG=$(node -p "require('./package.json').version")
+          SRC=$(grep -oP "version:\s*'\K[^']+" src/config.ts)
+          echo "package.json: $PKG"
+          echo "src/config.ts: $SRC"
+          if [ "$PKG" != "$SRC" ]; then
+            echo "::error::package.json ($PKG) and src/config.ts ($SRC) versions differ"
+            exit 1
+          fi
+
+      - name: Resolve version and tag
+        id: ver
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "base=$VERSION" >> "$GITHUB_OUTPUT"
+
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            IS_PRE=true
+            CANDIDATE="v$VERSION"
+          elif [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            IS_PRE=false
+            CANDIDATE="v$VERSION"
+          else
+            echo "::error::Invalid version in package.json: $VERSION (expected X.Y or X.Y.Z)"
+            exit 1
+          fi
+          echo "is_prerelease=$IS_PRE" >> "$GITHUB_OUTPUT"
+
+          if git rev-parse "$CANDIDATE" >/dev/null 2>&1; then
+            N=2
+            while git rev-parse "$CANDIDATE.$N" >/dev/null 2>&1; do
+              N=$((N + 1))
+            done
+            CANDIDATE="$CANDIDATE.$N"
+            echo "Tag v$VERSION already exists, using $CANDIDATE"
+          fi
+
+          echo "tag=$CANDIDATE" >> "$GITHUB_OUTPUT"
+          echo "tag_no_v=${CANDIDATE#v}" >> "$GITHUB_OUTPUT"
+          echo "release_name=$CANDIDATE" >> "$GITHUB_OUTPUT"
+
+      - name: Create and push tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "${{ steps.ver.outputs.tag }}"
+          git push origin "${{ steps.ver.outputs.tag }}"
+
+      - name: Compute SHA-256
+        id: sha
+        run: |
+          SHA=$(sha256sum build/mod.min.user.js | awk '{print $1}')
+          SIZE=$(stat -c%s build/mod.min.user.js)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ${{ steps.ver.outputs.release_name }}
+          prerelease: ${{ steps.ver.outputs.is_prerelease == 'true' }}
+          generate_release_notes: true
+          files: build/mod.min.user.js
+          body: |
+            **Version:** ${{ steps.ver.outputs.tag_no_v }}
+            **SHA-256:** `${{ steps.sha.outputs.sha }}`
+            **Size:** ${{ steps.sha.outputs.size }} bytes
+
+            Установить: скачайте `mod.min.user.js` и откройте в браузере с установленным Tampermonkey.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy:
+    name: Deploy to kmax-builds
+    needs: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: source/pnpm-lock.yaml
+
+      - name: Install dependencies and build
+        working-directory: ./source
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run full
+
+      - name: Checkout target repo
+        uses: actions/checkout@v4
+        with:
+          repository: kiwinatra/kmax-builds
+          token: ${{ secrets.DEPLOY_TK }}
+          path: target
+
+      - name: Copy build file
+        run: cp source/build/mod.min.user.js target/
+
+      - name: Commit and push
+        working-directory: ./target
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mod.min.user.js
+          git commit -m "build: ${{ needs.release.outputs.tag }} [skip ci]" || echo "No changes to commit"
+          git push

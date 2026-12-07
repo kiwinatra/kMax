@@ -1,36 +1,47 @@
 # Dependencies
 node_modules/
-# remove package-lock.json, needed by Actions
+.pnpm-store/
 
 # Build output
 build/
 dist/
-*.user.js
-*.min.js
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
+# Cache
+.cache/
+.turbo/
+.esbuild/
+*.tsbuildinfo
 
 # Logs
 *.log
 npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
 # Environment
 .env
 .env.local
+.env.*.local
 
-# Temporary files
+# Editor / IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# OS
+desktop.ini
+
+# Testing
+coverage/
+.nyc_output/
+
+# Temp
 tmp/
 temp/
 *.tmp
-
-# Coverage
-coverage/
-.nyc_output/
