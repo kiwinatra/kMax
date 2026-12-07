@@ -2,7 +2,6 @@
 * @author: potemk.in
 * @brief: Persistence for chat tags with cached validation.
 * @desc: Tags are validated once on read, cached until the next save.
-*       This avoids re-running regex on every getChatTags() call.
 */
 
 import { storage } from '../../core/storage';
@@ -70,8 +69,25 @@ export function saveChatTags(state: ChatTagsState): void {
     storage.set(STORAGE_KEY, safe);
 }
 
-export function addTag(tag: Omit<ChatTag, 'id'>): ChatTag | null {
-    const temp: ChatTag = { ...tag, id: 'temp' };
+export function getAllTags(): ChatTag[] {
+    return getChatTags().tags;
+}
+
+export function generateTagId(): string {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+export function addTag(tag: Omit<ChatTag, 'id'> | ChatTag): ChatTag | null {
+    // Безопасно проверяем наличие ID
+    const hasId = 'id' in tag && typeof tag.id === 'string' && tag.id.length > 0;
+    const existingId = hasId ? (tag as ChatTag).id : undefined;
+
+    const temp: ChatTag = { 
+        ...tag, 
+        id: existingId || 'temp',
+        createdAt: tag.createdAt || Date.now()
+    } as ChatTag;
+
     if (!isValidTag(temp)) {
         logger.warn('Invalid tag data, refusing to add');
         return null;
@@ -79,7 +95,7 @@ export function addTag(tag: Omit<ChatTag, 'id'>): ChatTag | null {
 
     const newTag: ChatTag = {
         ...tag,
-        id: Math.random().toString(36).slice(2),
+        id: existingId || generateTagId(),
         color: isValidColor(tag.color) ? tag.color : DEFAULT_COLOR,
         createdAt: tag.createdAt || Date.now(),
     };
@@ -89,11 +105,27 @@ export function addTag(tag: Omit<ChatTag, 'id'>): ChatTag | null {
     return newTag;
 }
 
+export function updateTag(id: string, updates: Partial<Omit<ChatTag, 'id'>>): void {
+    const state = getChatTags();
+    const i = state.tags.findIndex(t => t.id === id);
+    if (i === -1) return;
+
+    const merged = { ...state.tags[i], ...updates };
+    if (!isValidTag(merged)) {
+        logger.warn('Invalid tag data on update');
+        return;
+    }
+
+    const nextTags = state.tags.slice();
+    nextTags[i] = sanitizeTag(merged);
+    saveChatTags({ enabled: state.enabled, tags: nextTags });
+}
+
 export function removeTag(id: string): void {
     const state = getChatTags();
     saveChatTags({ 
         enabled: state.enabled, 
-        tags: state.tags.filter((t: ChatTag) => t.id !== id) 
+        tags: state.tags.filter(t => t.id !== id) 
     });
 }
 
