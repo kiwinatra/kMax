@@ -23,7 +23,6 @@ import { openSettingsModal } from './ui/settingsModal';
 import { showLoader, hideLoader, showCrashScreen, isCrashScreenActive } from './ui/loader';
 import { whenIdle } from './core/performance';
 import { applyStoredFont } from './features/changeFont';
-import { dumpScripts } from './features/dumpScripts';
 
 let initialized = false;
 let initPromise: Promise<void> | null = null;
@@ -54,7 +53,7 @@ async function init(): Promise<void> {
                 attempts++;
                 await doInit();
                 initialized = true;
-                logger.info(`✅ ${CONFIG.name} v${CONFIG.version} initialized successfully`);
+                logger.info(`${CONFIG.name} v${CONFIG.version} initialized successfully`);
                 return;
             } catch (e) {
                 logger.error(`Init attempt ${attempts}/${MAX_ATTEMPTS} failed:`, e);
@@ -71,7 +70,7 @@ async function doInit(): Promise<void> {
     if (!isMaxSite()) logger.warn('Mod is not running on max.ru. Some features may not work.');
 
     initLocale();
-    logger.info(`🌐 Locale: ${getLocale('settingsTitle')}`);
+    logger.info(`Locale: ${getLocale('settingsTitle')}`);
 
     safeApplyAll();
 
@@ -89,12 +88,11 @@ async function doInit(): Promise<void> {
     setupGlobalAPI();
     applyStoredFont();
     hideLoader();
-    logger.info('✅ Mod initialized');
+    logger.info('Mod initialized');
 }
 
 function setupGlobalAPI(): void {
     if (typeof window === 'undefined') return;
-    window.__kmax_dump_scripts = dumpScripts;
     window.kmod = {
         config: CONFIG,
         storage,
@@ -105,7 +103,7 @@ function setupGlobalAPI(): void {
         ui: { openSettingsModal },
         version: CONFIG.version,
     };
-    logger.debug('✅ Global API available: window.kmod');
+    logger.debug('Global API available: window.kmod');
 }
 
 declare global {
@@ -125,7 +123,6 @@ declare global {
             ui: { openSettingsModal: typeof openSettingsModal };
             version: string;
         };
-        __kmax_dump_scripts: typeof dumpScripts;
     }
 }
 
@@ -134,21 +131,31 @@ if (typeof window !== 'undefined') showLoader();
 const safeMode = typeof window !== 'undefined' && localStorage.getItem('kmod_safe_mode') === 'true';
 
 if (safeMode) {
-    console.warn('[KMOD] 🛡️ Safe mode enabled — skipping initialization');
+    console.warn('[KMOD] Safe mode enabled — skipping initialization');
     setTimeout(() => {
         hideLoader();
         showCrashScreen({
-            title: '🛡️ Безопасный режим',
+            title: 'Безопасный режим',
             message: 'Мод отключен в безопасном режиме. Чтобы включить снова — удалите kmod_safe_mode из localStorage.',
         });
     }, 500);
 } else if (typeof window !== 'undefined') {
+    console.log(
+        `%c${CONFIG.name} v${CONFIG.version}\n` +
+        `%cНеофициальный сторонний мод. Не связан с ООО "МАХ" и разработчиками max.ru.\n` +
+        `Использование может нарушать Пользовательское соглашение сервиса.\n` +
+        `Все риски, включая блокировку аккаунта, пользователь берёт на себя.\n` +
+        `Исходный код: github.com/kiwinatra/kmax-builds`,
+        'color:#4ade80;font-size:16px;font-weight:bold;',
+        'color:#9ca3af;font-size:12px;line-height:1.6;'
+    );
+
     const startInit = (): void => {
         whenIdle(() => {
             init().catch(e => {
                 hideLoader();
                 showCrashScreen({
-                    title: '💥 Ошибка инициализации',
+                    title: 'Ошибка инициализации',
                     message: 'Мод не смог загрузиться. Попробуйте перезагрузить страницу или отключить мод.',
                     error: e,
                     details: `Попытка инициализации на ${window.location.hostname}`,
@@ -173,7 +180,7 @@ if (typeof window !== 'undefined') {
         if (isKmodError && !isCrashScreenActive()) {
             hideLoader();
             showCrashScreen({
-                title: '💥 Критическая ошибка мода',
+                title: 'Критическая ошибка мода',
                 message: 'В работе мода произошла непредвиденная ошибка.',
                 error: event.error || event.message,
                 details: `${event.filename}:${event.lineno}:${event.colno}`,
@@ -191,7 +198,7 @@ if (typeof window !== 'undefined') {
         if (isKmodRejection && !isCrashScreenActive()) {
             hideLoader();
             showCrashScreen({
-                title: '💥 Необработанная ошибка',
+                title: 'Необработанная ошибка',
                 message: 'В работе мода произошла непредвиденная ошибка.',
                 error: reason,
             });

@@ -1,8 +1,7 @@
 /*
 * @author: potemk.in
 * @brief: Locale system — current language, translations, subscriptions.
-* @desc: Type-safe access to ru/en dictionaries. On switch, dict is loaded once,
-*       subsequent getLocale() are O(1) lookups. Listeners notified on change.
+* @desc: Type-safe access to ru/en dictionaries. Detects max.ru locale from __oneme_locale.
 */
 
 import { ru } from './ru';
@@ -14,12 +13,13 @@ import type { Locale, LocaleKey } from '../types';
 export const locales = { ru, en } as const;
 export type LocaleCode = keyof typeof locales;
 
+const MAX_LOCALE_KEY = '__oneme_locale';
+
 let current: LocaleCode = 'ru';
-let dict: Locale = ru;
-let listeners: Array<() => void> = [];
+const listeners = new Set<() => void>();
 
 function notify(): void {
-    for (const cb of listeners.slice()) {
+    for (const cb of listeners) {
         try { cb(); } catch (e) { logger.error('Locale listener error:', e); }
     }
 }
@@ -31,7 +31,6 @@ export function setLocale(locale: LocaleCode): void {
     }
     if (current === locale) return;
     current = locale;
-    dict = locales[locale] as Locale;
     try { storage.set<'ru' | 'en'>('language', locale); } catch (e) {
         logger.error('Failed to save language:', e);
     }
@@ -39,7 +38,7 @@ export function setLocale(locale: LocaleCode): void {
 }
 
 export function getLocale(key: LocaleKey): string {
-    const v = dict[key];
+    const v = locales[current][key];
     if (v === undefined || v === null) {
         logger.warn(`Translation key "${key}" not found in "${current}"`);
         return key;
@@ -49,11 +48,47 @@ export function getLocale(key: LocaleKey): string {
 
 export function getCurrentLocale(): LocaleCode { return current; }
 
+/** 
+ * Пытается вытащить локаль из max.ru (localStorage или document.cookie).
+ * Возвращает 'ru' | 'en' | null.
+ */
+function getMaxLocale(): LocaleCode | null {
+    // CHECK LOCALSTORAGE!
+    try {
+        const stored = localStorage.getItem(MAX_LOCALE_KEY);
+        if (stored) {
+            const norm = stored.toLowerCase().slice(0, 2);
+            if (norm === 'ru' || norm === 'en') return norm;
+        }
+    } catch {}
+
+    // if no localstorage, we check cookies
+    try {
+        const match = document.cookie.match(new RegExp('(^| )' + MAX_LOCALE_KEY + '=([^;]+)'));
+        if (match) {
+            const norm = match[2].toLowerCase().slice(0, 2);
+            if (norm === 'ru' || norm === 'en') return norm;
+        }
+    } catch {}
+
+    return null;
+}
+
 export function detectLocale(): LocaleCode {
+    // kmax storage item
     try {
         const saved = storage.get<'ru' | 'en'>('language');
         if (saved === 'ru' || saved === 'en') return saved;
-    } catch (e) { logger.debug('Failed to read language:', e); }
+    } catch (e) { logger.debug('Failed to read our language:', e); }
+
+    // locale of max.ru
+    const maxLoc = getMaxLocale();
+    if (maxLoc) {
+        logger.debug(`Detected max.ru locale: ${maxLoc}`);
+        return maxLoc;
+    }
+
+    // third: browser locale
     try {
         const lang = navigator.language || navigator.languages?.[0] || 'ru';
         return lang.startsWith('ru') ? 'ru' : 'en';
@@ -66,14 +101,13 @@ export function detectLocale(): LocaleCode {
 export function initLocale(): void {
     const detected = detectLocale();
     current = detected;
-    dict = locales[detected] as Locale;
     try { storage.set<'ru' | 'en'>('language', detected); } catch {}
-    logger.info(`🌐 Locale initialized: ${detected}`);
+    logger.info(`locale initialized: ${detected}`);
 }
 
 export function onLocaleChange(cb: () => void): () => void {
-    listeners.push(cb);
-    return () => { listeners = listeners.filter(x => x !== cb); };
+    listeners.add(cb);
+    return () => { listeners.delete(cb); };
 }
 
 export type { LocaleCode as Locale };
