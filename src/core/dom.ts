@@ -34,12 +34,18 @@ export function createElement<K extends keyof HTMLElementTagNameMap>(
     const el = document.createElement(tag);
     if (o.className) el.className = o.className;
     if (o.id) el.id = o.id;
-    if (o.text) el.textContent = o.text;
-    if (o.html) el.innerHTML = o.html;
-    if (o.attrs) for (const k in o.attrs) el.setAttribute(k, o.attrs[k]);
+    if (o.text !== undefined) el.textContent = o.text;
+    if (o.html !== undefined) el.innerHTML = o.html; // WARNING: trust only static HTML
+    if (o.attrs) {
+        for (const [k, v] of Object.entries(o.attrs)) el.setAttribute(k, v);
+    }
     if (o.styles) Object.assign(el.style, o.styles);
-    if (o.dataset) for (const k in o.dataset) el.dataset[k] = o.dataset[k];
-    if (o.events) for (const k in o.events) el.addEventListener(k, o.events[k]);
+    if (o.dataset) {
+        for (const [k, v] of Object.entries(o.dataset)) el.dataset[k] = v;
+    }
+    if (o.events) {
+        for (const [k, fn] of Object.entries(o.events)) el.addEventListener(k, fn);
+    }
     return el;
 }
 
@@ -47,6 +53,17 @@ export function createSimpleElement<K extends keyof HTMLElementTagNameMap>(
     tag: K, text?: string, className?: string
 ): HTMLElementTagNameMap[K] {
     return createElement(tag, { text, className });
+}
+
+export function createSvgElement<K extends keyof SVGElementTagNameMap>(
+    tag: K,
+    attrs?: Record<string, string>
+): SVGElementTagNameMap[K] {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    if (attrs) {
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    }
+    return el;
 }
 
 export function cloneElement<T extends Element>(el: T, deep: boolean = true): T {
@@ -84,27 +101,58 @@ export interface WaitOptions {
     throwOnTimeout?: boolean;
 }
 
+function getBodyOrRoot(): HTMLElement {
+    return document.body || document.documentElement;
+}
+
 export function waitForElement<T extends Element = Element>(sel: string, o: WaitOptions = {}): Promise<T> {
     const { timeout = 10000, throwOnTimeout = true } = o;
     return new Promise((res, rej) => {
         const existing = qs<T>(sel);
         if (existing) return res(existing);
+        
         let timer: number | null = null;
         let obs: MutationObserver | null = null;
+        let rootWait: MutationObserver | null = null;
+        
         const cleanup = (): void => {
             if (obs) { obs.disconnect(); obs = null; }
+            if (rootWait) { rootWait.disconnect(); rootWait = null; }
             if (timer !== null) { clearTimeout(timer); timer = null; }
         };
-        obs = new MutationObserver(() => {
+        
+        const tryResolve = (): void => {
             const el = qs<T>(sel);
             if (el) { cleanup(); res(el); }
-        });
-        obs.observe(document.body || document.documentElement, { childList: true, subtree: true });
-        if (timeout > 0) timer = window.setTimeout(() => {
-            cleanup();
-            if (throwOnTimeout) rej(new Error(`Element "${sel}" not found within ${timeout}ms`));
-            else res(null as unknown as T);
-        }, timeout);
+        };
+        
+        const setupObserver = (): void => {
+            obs = new MutationObserver(tryResolve);
+            obs.observe(getBodyOrRoot(), { childList: true, subtree: true });
+        };
+        
+        if (document.body) {
+            setupObserver();
+        } else {
+            // Если body ещё нет, ждём его появления
+            rootWait = new MutationObserver(() => {
+                if (document.body) {
+                    rootWait?.disconnect();
+                    rootWait = null;
+                    if (!obs) setupObserver();
+                    tryResolve();
+                }
+            });
+            rootWait.observe(document.documentElement, { childList: true });
+        }
+        
+        if (timeout > 0) {
+            timer = window.setTimeout(() => {
+                cleanup();
+                if (throwOnTimeout) rej(new Error(`Element "${sel}" not found within ${timeout}ms`));
+                else res(null as unknown as T);
+            }, timeout);
+        }
     });
 }
 
@@ -183,8 +231,8 @@ export function updateHTML(el: Element, h: string): void {
     try { if (el.innerHTML !== h) el.innerHTML = h; } catch {}
 }
 
-export function updateStyle(el: HTMLElement, p: string, v: string): void {
-    try { (el.style as any)[p] = v; } catch {}
+export function updateStyle<K extends keyof CSSStyleDeclaration>(el: HTMLElement, prop: K, value: CSSStyleDeclaration[K]): void {
+    try { el.style[prop] = value; } catch {}
 }
 
 interface StyleTask { el: HTMLElement; prop: string; value: string; }
@@ -207,7 +255,7 @@ export function flushStyleBatch(): void {
 }
 
 export const dom = {
-    qs, qsa, exists, createElement, createSimpleElement, cloneElement,
+    qs, qsa, exists, createElement, createSimpleElement, createSvgElement, cloneElement,
     removeElements, hideElements, showElements, toggleElements,
     waitForElement, waitForElements,
     hasClass, addClass, removeClass, toggleClass, replaceClass,

@@ -2,14 +2,14 @@
 * @author: potemk.in
 * @brief: Lightweight logger with level filtering and zero-cost disabled paths.
 * @desc: debug/info silent unless kmod_debug flag or logView is active.
-*       warn/error always print. No %c styles built when level is off.
+*       warn/error always print.
 */
 
 import { storage } from './storage';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
-const PREFIX = '[KMOD]';
+const PREFIX = '[KMAX]';
 const COLORS: Record<LogLevel, string> = {
     debug: '#888', info: '#4ade80', warn: '#fbbf24', error: '#f87171',
 };
@@ -17,14 +17,14 @@ const COLORS: Record<LogLevel, string> = {
 let enabled = true;
 let verbose: boolean | null = null;
 let verboseAt = 0;
+const VERBOSE_TTL = 1000;
 
 function isVerbose(): boolean {
+    if (!enabled) return false;
     const now = Date.now();
-    if (verbose !== null && now - verboseAt < 1000) return verbose;
+    if (verbose !== null && now - verboseAt < VERBOSE_TTL) return verbose;
     try {
-        verbose =
-            localStorage.getItem('kmod_debug') === 'true' ||
-            storage.getBoolean('logView');
+        verbose = localStorage.getItem('kmod_debug') === 'true' || storage.getBoolean('logView');
     } catch {
         verbose = false;
     }
@@ -36,32 +36,43 @@ export function refreshLogger(): void {
     verbose = null;
 }
 
+function print(level: LogLevel, args: unknown[]): void {
+    if (!enabled) return;
+    
+    const isDev = level === 'debug' || level === 'info';
+    if (isDev && !isVerbose()) return;
+
+    const color = COLORS[level];
+    const method = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
+    
+    // Используем console.log с форматированием, чтобы не вызывать console.warn для warn, если это не нужно
+    method.call(console, `%c${PREFIX}`, `color:${color};font-weight:bold`, ...args);
+}
+
 export const logger = {
     setEnabled(v: boolean): void {
         enabled = v;
+        if (!v) verbose = false;
     },
 
     debug(...a: unknown[]): void {
-        if (enabled && isVerbose()) console.log(`%c${PREFIX}`, `color:${COLORS.debug};font-weight:bold`, ...a);
+        print('debug', a);
     },
 
     info(...a: unknown[]): void {
-        if (enabled && isVerbose()) console.log(`%c${PREFIX}`, `color:${COLORS.info};font-weight:bold`, ...a);
+        print('info', a);
     },
 
     warn(...a: unknown[]): void {
-        if (enabled) console.warn(`%c${PREFIX}`, `color:${COLORS.warn};font-weight:bold`, ...a);
+        print('warn', a);
     },
 
     error(...a: unknown[]): void {
-        if (enabled) console.error(`%c${PREFIX}`, `color:${COLORS.error};font-weight:bold`, ...a);
+        print('error', a);
     },
 
     log(level: LogLevel, ...a: unknown[]): void {
-        if (!enabled) return;
-        if ((level === 'debug' || level === 'info') && !isVerbose()) return;
-        const m = level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
-        m.call(console, `%c${PREFIX}`, `color:${COLORS[level]};font-weight:bold`, ...a);
+        print(level, a);
     },
 
     group(label: string): void {
@@ -79,21 +90,34 @@ export const logger = {
     errorWithStack(err: Error, ctx?: string): void {
         if (!enabled) return;
         console.error(`${PREFIX} ${ctx || 'Error'}:`, err);
-        if (err.stack) console.debug(`${PREFIX} Stack:`, err.stack);
+        if (err.stack) console.error(`${PREFIX} Stack:`, err.stack);
     },
 
     time(label: string, fn: () => void): void {
-        if (!enabled || !isVerbose()) return fn();
+        if (!enabled || !isVerbose()) {
+            fn();
+            return;
+        }
         const tag = `${PREFIX} ${label}`;
         console.time(tag);
-        try { fn(); } finally { console.timeEnd(tag); }
+        try {
+            fn();
+        } finally {
+            console.timeEnd(tag);
+        }
     },
 
     async timeAsync<T>(label: string, fn: () => Promise<T>): Promise<T> {
-        if (!enabled || !isVerbose()) return fn();
+        if (!enabled || !isVerbose()) {
+            return fn();
+        }
         const tag = `${PREFIX} ${label}`;
         console.time(tag);
-        try { return await fn(); } finally { console.timeEnd(tag); }
+        try {
+            return await fn();
+        } finally {
+            console.timeEnd(tag);
+        }
     },
 };
 

@@ -55,6 +55,7 @@ const enabled = new Set<string>();
 let initDone = false;
 
 const isDual = (k: string) => DUAL_KEYED.has(k);
+const hasOwn = Object.prototype.hasOwnProperty;
 
 function isOn(key: string): boolean {
     if (isDual(key)) {
@@ -75,7 +76,12 @@ function ensure(): void {
 }
 
 export function getFeatureKeys(): string[] { return KEY_LIST; }
-export function getFeature(key: string): Feature | undefined { return FEATURES[key]; }
+
+export function getFeature(key: string): Feature | undefined {
+    if (!hasOwn.call(FEATURES, key)) return undefined;
+    return FEATURES[key];
+}
+
 export function getFeaturesBySection(section: string): [string, Feature][] {
     return Object.entries(FEATURES).filter(([, f]) => f.section === section);
 }
@@ -95,8 +101,8 @@ export function applyAllFeatures(): void {
 }
 
 export function applyFeature(key: string): void {
+    if (!hasOwn.call(FEATURES, key)) return;
     const f = FEATURES[key];
-    if (!f) return;
     ensure();
     const should = isOn(key);
     if (should && !enabled.has(key)) {
@@ -133,8 +139,8 @@ function matchesAny(nodes: Node[], sels: string[]): boolean {
 }
 
 export function toggleFeature(key: string): boolean {
+    if (!hasOwn.call(FEATURES, key)) { logger.warn(`Feature not found: ${key}`); return false; }
     const f = FEATURES[key];
-    if (!f) { logger.warn(`Feature not found: ${key}`); return false; }
     ensure();
     const next = !enabled.has(key);
     const dual = isDual(key);

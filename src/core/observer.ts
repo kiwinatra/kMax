@@ -20,7 +20,7 @@ interface Subscriber {
 }
 
 let observer: MutationObserver | null = null;
-let subs: Subscriber[] = [];
+let subs = new Set<Subscriber>();
 let nextId = 1;
 let rafId: number | null = null;
 let idleTimer: number | null = null;
@@ -33,34 +33,47 @@ let pRec: MutationRecord[] = [];
 let pDirty = false;
 
 const IDLE_TIMEOUT = 10000;
-const MAX = 2000;
+const MAX_NODES = 2000;
 
 const OPTIONS: MutationObserverInit = {
-    childList: true, subtree: true, characterData: true,
-    attributes: true, attributeFilter: ['class', 'style', 'src'],
+    childList: true, 
+    subtree: true, 
+    characterData: true,
+    attributes: true, 
+    attributeFilter: ['class', 'style', 'src'],
 };
 
 export function watchDOM(cb: ObserverCallback, filterSelectors?: string[]): () => void {
     const sub: Subscriber = { id: nextId++, cb, filter: filterSelectors };
-    subs.push(sub);
+    subs.add(sub);
     start();
     resetIdle();
+    
     return () => {
-        subs = subs.filter(s => s.id !== sub.id);
-        if (subs.length === 0) stop();
+        subs.delete(sub);
+        if (subs.size === 0) stop();
     };
 }
 
 export function unwatchDOM(cb?: ObserverCallback): void {
-    subs = cb ? subs.filter(s => s.cb !== cb) : [];
-    if (subs.length === 0) stop();
+    if (cb) {
+        for (const sub of subs) {
+            if (sub.cb === cb) subs.delete(sub);
+        }
+    } else {
+        subs.clear();
+    }
+    if (subs.size === 0) stop();
 }
 
 function start(): void {
     if (observer) return;
+    if (!document.documentElement) return;
+    
     try {
         observer = new MutationObserver(onMut);
-        observer.observe(document.body, OPTIONS);
+        // Наблюдаем за documentElement, а не body, чтобы работать даже при @run-at document-start
+        observer.observe(document.documentElement, OPTIONS);
     } catch (e) {
         console.error('[KMOD] Observer start failed:', e);
         observer = null;
@@ -68,7 +81,10 @@ function start(): void {
 }
 
 function stop(): void {
-    if (observer) { try { observer.disconnect(); } catch {} observer = null; }
+    if (observer) { 
+        try { observer.disconnect(); } catch {} 
+        observer = null; 
+    }
     pAdded = []; pChar = []; pAttr = []; pRec = []; pDirty = false;
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
@@ -78,7 +94,7 @@ function resetIdle(): void {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = window.setTimeout(() => {
         idleTimer = null;
-        if ((subs.length === 0 || document.visibilityState === 'hidden') && observer) {
+        if ((subs.size === 0 || document.visibilityState === 'hidden') && observer) {
             try { observer.disconnect(); } catch {}
         }
     }, IDLE_TIMEOUT);
@@ -87,16 +103,20 @@ function resetIdle(): void {
 function onMut(records: MutationRecord[]): void {
     if (updating) return;
     resetIdle();
+    
     for (const r of records) {
         if (r.type === 'childList') {
-            for (const n of r.addedNodes) if (pAdded.length < MAX) pAdded.push(n);
+            for (const n of r.addedNodes) {
+                if (pAdded.length < MAX_NODES) pAdded.push(n);
+            }
         } else if (r.type === 'characterData' && r.target) {
-            if (pChar.length < MAX) pChar.push(r.target);
+            if (pChar.length < MAX_NODES) pChar.push(r.target);
         } else if (r.type === 'attributes' && r.target instanceof Element) {
-            if (pAttr.length < MAX) pAttr.push(r.target);
+            if (pAttr.length < MAX_NODES) pAttr.push(r.target);
         }
-        pRec.push(r);
+        if (pRec.length < MAX_NODES) pRec.push(r);
     }
+    
     pDirty = true;
     if (!rafId) rafId = requestAnimationFrame(flush);
 }
@@ -104,30 +124,41 @@ function onMut(records: MutationRecord[]): void {
 function flush(): void {
     rafId = null;
     if (!pDirty) return;
+    
     const batch: ObserverBatch = {
-        addedNodes: pAdded, characterDataNodes: pChar,
-        attributeNodes: pAttr, records: pRec,
+        addedNodes: pAdded, 
+        characterDataNodes: pChar,
+        attributeNodes: pAttr, 
+        records: pRec,
     };
-    pAdded = []; pChar = []; pAttr = []; pRec = []; pDirty = false;
-    const snap = subs.slice();
+    
+    pAdded = []; 
+    pChar = []; 
+    pAttr = []; 
+    pRec = []; 
+    pDirty = false;
+    
+    const snap = Array.from(subs);
     for (const s of snap) {
         try {
             if (s.filter && s.filter.length > 0 && !matchesAny(batch.addedNodes, s.filter)) continue;
             s.cb(batch);
-        } catch (e) { console.error('[KMOD] Observer cb error:', e); }
+        } catch (e) { 
+            console.error('[KMOD] Observer cb error:', e); 
+        }
     }
 }
 
 function matchesAny(nodes: Node[], sels: string[]): boolean {
     for (const n of nodes) {
-        if (!(n instanceof Element)) {
-            if (n.parentElement) for (const s of sels) {
+        if (n instanceof Element) {
+            for (const s of sels) {
+                try { if (n.matches(s) || n.querySelector(s)) return true; } catch {}
+            }
+        } else if (n.parentElement) {
+            for (const s of sels) {
                 try { if (n.parentElement.matches(s)) return true; } catch {}
             }
-            continue;
-        }
-        for (const s of sels) {
-            try { if (n.matches(s) || n.querySelector(s)) return true; } catch {}
         }
     }
     return false;
@@ -142,16 +173,16 @@ export function withUpdating<T>(fn: () => T): T {
 }
 
 export function isObserverActive(): boolean { return observer !== null; }
-export function getObserverCallbackCount(): number { return subs.length; }
+export function getObserverCallbackCount(): number { return subs.size; }
 
 export function clearObservers(): void {
-    subs = [];
+    subs.clear();
     stop();
 }
 
 if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && subs.length > 0) {
+        if (document.visibilityState === 'visible' && subs.size > 0) {
             start();
             resetIdle();
         }

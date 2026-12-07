@@ -1,46 +1,107 @@
 /*
 * @author: potemk.in
 * @brief: Performance utilities — throttle, debounce, idle scheduling.
+* @desc: Fully typed, context-preserving, with cancellation support and SSR safety.
 */
 
-export function throttle<T extends (...args: any[]) => void>(fn: T, limit: number): T {
-    let inT = false;
-    let lastArgs: any[] | null = null;
-    let lastThis: any = null;
-    return function (this: any, ...a: any[]) {
-        if (!inT) {
-            fn.apply(this, a);
-            inT = true;
-            setTimeout(() => {
-                inT = false;
-                if (lastArgs) { fn.apply(lastThis, lastArgs); lastArgs = null; lastThis = null; }
-            }, limit);
-        } else { lastArgs = a; lastThis = this; }
-    } as T;
+export interface Cancelable {
+    cancel(): void;
 }
 
-export function debounce<T extends (...args: any[]) => void>(fn: T, delay: number): T {
-    let t: number | null = null;
-    return function (this: any, ...a: any[]) {
-        if (t !== null) clearTimeout(t);
-        t = window.setTimeout(() => { t = null; fn.apply(this, a); }, delay);
-    } as T;
+export function throttle<T extends (...args: any[]) => any>(
+    fn: T,
+    limit: number
+): T & Cancelable {
+    let inThrottle = false;
+    let lastArgs: Parameters<T> | null = null;
+    let lastThis: ThisParameterType<T> | null = null;
+    let timeoutId: number | null = null;
+
+    const throttled = function (this: ThisParameterType<T>, ...args: Parameters<T>): ReturnType<T> | undefined {
+        if (!inThrottle) {
+            const result = fn.apply(this, args);
+            inThrottle = true;
+            
+            timeoutId = window.setTimeout(() => {
+                inThrottle = false;
+                timeoutId = null;
+                if (lastArgs) {
+                    throttled.apply(lastThis, lastArgs);
+                    lastArgs = null;
+                    lastThis = null;
+                }
+            }, limit);
+            
+            return result;
+        } 
+        
+        lastArgs = args;
+        lastThis = this;
+        return undefined;
+    } as T & Cancelable;
+
+    throttled.cancel = () => {
+        if (timeoutId !== null) {
+            clearTimeout(timeoutId);
+            timeoutId = null;
+        }
+        inThrottle = false;
+        lastArgs = null;
+        lastThis = null;
+    };
+
+    return throttled;
+}
+
+export function debounce<T extends (...args: any[]) => any>(
+    fn: T,
+    delay: number
+): T & Cancelable {
+    let timeoutId: number | null = null;
+
+    const debounced = function (this: ThisParameterType<T>, ...args: Parameters<T>): ReturnType<T> | undefined {
+        if (timeoutId !== null) {
+            clearTimeout(timeoutId);
+        }
+        
+        timeoutId = window.setTimeout(() => {
+            timeoutId = null;
+            fn.apply(this, args);
+        }, delay);
+        
+        return undefined;
+    } as T & Cancelable;
+
+    debounced.cancel = () => {
+        if (timeoutId !== null) {
+            clearTimeout(timeoutId);
+            timeoutId = null;
+        }
+    };
+
+    return debounced;
 }
 
 export function whenIdle(cb: () => void, timeout: number = 2000): void {
-    if (typeof (window as any).requestIdleCallback === 'function') {
-        (window as any).requestIdleCallback(() => cb(), { timeout });
+    if (typeof window === 'undefined') return;
+    
+    if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(() => cb(), { timeout });
     } else {
         window.setTimeout(cb, 100);
     }
 }
 
 export function isTabVisible(): boolean {
+    if (typeof document === 'undefined') return true;
     return document.visibilityState === 'visible';
 }
 
-export function onVisibilityChange(cb: (v: boolean) => void): () => void {
-    const h = (): void => cb(isTabVisible());
-    document.addEventListener('visibilitychange', h);
-    return () => document.removeEventListener('visibilitychange', h);
+export function onVisibilityChange(cb: (visible: boolean) => void): () => void {
+    if (typeof document === 'undefined') return () => {};
+    
+    const handler = (): void => cb(isTabVisible());
+    document.addEventListener('visibilitychange', handler);
+    
+    return () => document.removeEventListener('visibilitychange', handler);
 }

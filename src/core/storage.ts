@@ -10,7 +10,7 @@ export type StorageKey =
     | 'language' | 'logView' | 'fontFamily' | 'chatTags' | 'templates' | 'selfSha' | 'messageDots'
     | 'betterVoice';
 
-interface Settings {
+export interface Settings {
     hideStories: boolean;
     hideSferum: boolean;
     replaceTitle: boolean;
@@ -37,13 +37,15 @@ let debugMode = false;
 
 function getValue<T = unknown>(key: StorageKey): T | null {
     if (cache.has(key)) {
-        const v = cache.get(key);
-        return (v === undefined ? null : v) as T | null;
+        return cache.get(key) as T | null;
     }
-    let raw: string | null = null;
-    try { raw = localStorage.getItem(PREFIX + key); } catch { return null; }
-    if (raw === null) { cache.set(key, null); return null; }
+    
     try {
+        const raw = localStorage.getItem(PREFIX + key);
+        if (raw === null) {
+            cache.set(key, null);
+            return null;
+        }
         const parsed = JSON.parse(raw) as T;
         cache.set(key, parsed);
         return parsed;
@@ -54,9 +56,14 @@ function getValue<T = unknown>(key: StorageKey): T | null {
 }
 
 function setValue<T = unknown>(key: StorageKey, value: T): void {
-    cache.set(key, value);
+    if (value === undefined) {
+        removeValue(key);
+        return;
+    }
+    
     try {
         localStorage.setItem(PREFIX + key, JSON.stringify(value));
+        cache.set(key, value); // Обновляем кэш только после успешной записи
         if (debugMode) console.log('[STORAGE] Saved', PREFIX + key, value);
     } catch (e) {
         console.error(`[STORAGE] Set error for "${key}":`, e);
@@ -65,72 +72,94 @@ function setValue<T = unknown>(key: StorageKey, value: T): void {
 
 function removeValue(key: StorageKey): void {
     cache.delete(key);
-    try { localStorage.removeItem(PREFIX + key); } catch (e) {
+    try { 
+        localStorage.removeItem(PREFIX + key); 
+    } catch (e) {
         console.error(`[STORAGE] Remove error for "${key}":`, e);
     }
 }
 
 function getBooleanValue(key: StorageKey): boolean {
     if (cache.has(key)) return Boolean(cache.get(key));
-    let raw: string | null = null;
-    try { raw = localStorage.getItem(PREFIX + key); } catch { return Boolean(DEFAULTS[key as keyof Settings]); }
-    const value = raw === null
-        ? Boolean(DEFAULTS[key as keyof Settings])
-        : (() => { try { return Boolean(JSON.parse(raw)); } catch { return raw === 'true'; } })();
-    cache.set(key, value);
-    return value;
+    
+    try {
+        const raw = localStorage.getItem(PREFIX + key);
+        if (raw === null) {
+            const def = Boolean(DEFAULTS[key as keyof Settings]);
+            cache.set(key, def);
+            return def;
+        }
+        
+        let val: boolean;
+        try { 
+            val = Boolean(JSON.parse(raw)); 
+        } catch { 
+            val = raw === 'true'; 
+        }
+        
+        cache.set(key, val);
+        return val;
+    } catch {
+        return Boolean(DEFAULTS[key as keyof Settings]);
+    }
 }
 
 function getAllSettings(): Settings {
-    return {
-        hideStories: getBooleanValue('hideStories'),
-        hideSferum: getBooleanValue('hideSferum'),
-        replaceTitle: getBooleanValue('replaceTitle'),
-        hidePhone: getBooleanValue('hidePhone'),
-        blockAnalytics: getBooleanValue('blockAnalytics'),
-        showCrown: getBooleanValue('showCrown'),
-        showMetadata: getBooleanValue('showMetadata'),
-        replaceMax: getBooleanValue('replaceMax'),
-        language: getValue<'ru' | 'en'>('language') || 'ru',
-        logView: getBooleanValue('logView'),
-        messageDots: getBooleanValue('messageDots'),
-        betterVoice: getBooleanValue('betterVoice'),
-    };
+    const result = { ...DEFAULTS };
+    
+    for (const key of Object.keys(DEFAULTS) as (keyof Settings)[]) {
+        if (key === 'language') {
+            result.language = getValue<'ru' | 'en'>('language') || 'ru';
+        } else {
+            // Приводим ключ к StorageKey, так как все ключи из Settings есть в StorageKey
+            (result as any)[key] = getBooleanValue(key as StorageKey);
+        }
+    }
+    
+    return result;
 }
 
-function getAllKeysList(): string[] {
-    const keys: string[] = [];
+function getAllKeysList(): StorageKey[] {
+    const keys: StorageKey[] = [];
     try {
         for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
-            if (k && k.startsWith(PREFIX)) keys.push(k.slice(PREFIX.length));
+            if (k && k.startsWith(PREFIX)) {
+                keys.push(k.slice(PREFIX.length) as StorageKey);
+            }
         }
     } catch {}
     return keys;
 }
 
 function getAllStoredValues(): Record<string, unknown> {
-    const result: Record<string, unknown> = {};
-    for (const k of getAllKeysList()) result[k] = getValue(k as StorageKey);
+    const result: Record<string, unknown> = Object.create(null); // Защита от prototype pollution
+    for (const k of getAllKeysList()) {
+        result[k] = getValue(k);
+    }
     return result;
 }
 
 function resetToDefaults(): void {
-    for (const [k, v] of Object.entries(DEFAULTS)) setValue(k as StorageKey, v);
+    for (const [k, v] of Object.entries(DEFAULTS)) {
+        setValue(k as StorageKey, v);
+    }
 }
 
 function clearAllStorage(): void {
-    for (const k of [
-        'hideStories', 'hideSferum', 'replaceTitle', 'hidePhone',
-        'blockAnalytics', 'showCrown', 'showMetadata', 'replaceMax',
-        'language', 'logView', 'fontFamily', 'chatTags', 'templates',
-        'betterVoice',
-    ] as StorageKey[]) removeValue(k);
+    const keys = getAllKeysList();
+    for (const k of keys) {
+        removeValue(k);
+    }
 }
 
 function hasValue(key: StorageKey): boolean {
     if (cache.has(key)) return cache.get(key) !== null;
-    try { return localStorage.getItem(PREFIX + key) !== null; } catch { return false; }
+    try { 
+        return localStorage.getItem(PREFIX + key) !== null; 
+    } catch { 
+        return false; 
+    }
 }
 
 export const storage = {
@@ -150,4 +179,3 @@ export const storage = {
 };
 
 export { DEFAULTS as STORAGE_DEFAULTS };
-export type { Settings as StorageSettings };

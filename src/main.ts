@@ -24,11 +24,16 @@ import { showLoader, hideLoader, showCrashScreen, isCrashScreenActive } from './
 import { whenIdle } from './core/performance';
 import { applyStoredFont } from './features/changeFont';
 
+const MAX_ATTEMPTS = 3;
+const INIT_DELAY_MS = 1000;
+const SAFE_MODE_KEY = 'kmod_safe_mode';
+
 let initialized = false;
 let initPromise: Promise<void> | null = null;
 let unwatchDom: (() => void) | null = null;
-
-const MAX_ATTEMPTS = 3;
+let globalErrorHandler: ((e: ErrorEvent) => void) | null = null;
+let globalRejectionHandler: ((e: PromiseRejectionEvent) => void) | null = null;
+let unloadHandler: (() => void) | null = null;
 
 function isMaxSite(): boolean {
     try { return window.location.hostname.includes('max.ru'); } catch { return false; }
@@ -93,16 +98,24 @@ async function doInit(): Promise<void> {
 
 function setupGlobalAPI(): void {
     if (typeof window === 'undefined') return;
-    window.kmod = {
-        config: CONFIG,
+
+    const api = Object.freeze({
+        config: Object.freeze(CONFIG),
         storage,
         locales,
         getLocale,
-        utils: { logger },
-        features: { toggleFeature, isFeatureEnabled, applyFeature, applyAllFeatures: safeApplyAll },
-        ui: { openSettingsModal },
+        utils: Object.freeze({ logger }),
+        features: Object.freeze({ 
+            toggleFeature, 
+            isFeatureEnabled, 
+            applyFeature, 
+            applyAllFeatures: safeApplyAll 
+        }),
+        ui: Object.freeze({ openSettingsModal }),
         version: CONFIG.version,
-    };
+    });
+
+    (window as any).kmod = api;
     logger.debug('Global API available: window.kmod');
 }
 
@@ -126,52 +139,10 @@ declare global {
     }
 }
 
-if (typeof window !== 'undefined') showLoader();
+function setupErrorHandling(): void {
+    if (typeof window === 'undefined') return;
 
-const safeMode = typeof window !== 'undefined' && localStorage.getItem('kmod_safe_mode') === 'true';
-
-if (safeMode) {
-    console.warn('[KMOD] Safe mode enabled — skipping initialization');
-    setTimeout(() => {
-        hideLoader();
-        showCrashScreen({
-            title: 'Безопасный режим',
-            message: 'Мод отключен в безопасном режиме. Чтобы включить снова — удалите kmod_safe_mode из localStorage.',
-        });
-    }, 500);
-} else if (typeof window !== 'undefined') {
-    console.log(
-        `%c${CONFIG.name} v${CONFIG.version}\n` +
-        `%cНеофициальный сторонний мод. Не связан с ООО "МАХ" и разработчиками max.ru.\n` +
-        `Использование может нарушать Пользовательское соглашение сервиса.\n` +
-        `Все риски, включая блокировку аккаунта, пользователь берёт на себя.\n` +
-        `Исходный код: github.com/kiwinatra/kmax-builds`,
-        'color:#4ade80;font-size:16px;font-weight:bold;',
-        'color:#9ca3af;font-size:12px;line-height:1.6;'
-    );
-
-    const startInit = (): void => {
-        whenIdle(() => {
-            init().catch(e => {
-                hideLoader();
-                showCrashScreen({
-                    title: 'Ошибка инициализации',
-                    message: 'Мод не смог загрузиться. Попробуйте перезагрузить страницу или отключить мод.',
-                    error: e,
-                    details: `Попытка инициализации на ${window.location.hostname}`,
-                });
-            });
-        }, 1000);
-    };
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', startInit, { once: true });
-    } else {
-        startInit();
-    }
-}
-
-if (typeof window !== 'undefined') {
-    window.addEventListener('error', (event) => {
+    globalErrorHandler = (event: ErrorEvent) => {
         const message = event.message || '';
         const filename = event.filename || '';
         const isKmodError =
@@ -186,9 +157,10 @@ if (typeof window !== 'undefined') {
                 details: `${event.filename}:${event.lineno}:${event.colno}`,
             });
         }
-    });
+    };
+    window.addEventListener('error', globalErrorHandler);
 
-    window.addEventListener('unhandledrejection', (event) => {
+    globalRejectionHandler = (event: PromiseRejectionEvent) => {
         const reason = event.reason;
         const reasonStr = String(reason || '');
         const stack = reason && typeof reason === 'object' ? reason.stack || '' : '';
@@ -203,12 +175,71 @@ if (typeof window !== 'undefined') {
                 error: reason,
             });
         }
-    });
+    };
+    window.addEventListener('unhandledrejection', globalRejectionHandler);
 
-    window.addEventListener('beforeunload', () => {
+    unloadHandler = () => {
         if (unwatchDom) { unwatchDom(); unwatchDom = null; }
+        if (globalErrorHandler) { window.removeEventListener('error', globalErrorHandler); globalErrorHandler = null; }
+        if (globalRejectionHandler) { window.removeEventListener('unhandledrejection', globalRejectionHandler); globalRejectionHandler = null; }
         logger.debug('Cleanup completed');
-    });
+    };
+    window.addEventListener('beforeunload', unloadHandler);
 }
+
+function startApp(): void {
+    if (typeof window === 'undefined') return;
+
+    showLoader();
+
+    const safeMode = localStorage.getItem(SAFE_MODE_KEY) === 'true';
+
+    if (safeMode) {
+        console.warn('[KMOD] Safe mode enabled — skipping initialization');
+        setTimeout(() => {
+            hideLoader();
+            showCrashScreen({
+                title: 'Безопасный режим',
+                message: 'Мод отключен в безопасном режиме. Чтобы включить снова — удалите kmod_safe_mode из localStorage.',
+            });
+        }, 500);
+        return;
+    }
+
+    console.log(
+        `%c${CONFIG.name} v${CONFIG.version}\n` +
+        `%cНеофициальный сторонний мод. Не связан с ООО "МАХ" и разработчиками max.ru.\n` +
+        `Использование может нарушать Пользовательское соглашение сервиса.\n` +
+        `Все риски, включая блокировку аккаунта, пользователь берёт на себя.\n` +
+        `Исходный код: github.com/kiwinatra/kmax-builds`,
+        'color:#4ade80;font-size:16px;font-weight:bold;',
+        'color:#9ca3af;font-size:12px;line-height:1.6;'
+    );
+
+    setupErrorHandling();
+
+    const onReady = (): void => {
+        whenIdle(() => {
+            init().catch(e => {
+                hideLoader();
+                showCrashScreen({
+                    title: 'Ошибка инициализации',
+                    message: 'Мод не смог загрузиться. Попробуйте перезагрузить страницу или отключить мод.',
+                    error: e,
+                    details: `Попытка инициализации на ${window.location.hostname}`,
+                });
+            });
+        }, INIT_DELAY_MS);
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', onReady, { once: true });
+    } else {
+        onReady();
+    }
+}
+
+// Запуск приложения
+startApp();
 
 export { init, isMaxSite, handleMutations };

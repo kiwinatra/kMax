@@ -3,6 +3,8 @@
 * @brief: Central type definitions.
 */
 
+import type { ObserverBatch } from './core/observer';
+
 export interface Config { name: string; version: string; author: string; site: string; }
 
 export interface Settings {
@@ -72,35 +74,41 @@ export type StorageKey =
 export type FeatureSection = 'general' | 'security' | 'appearance' | 'media' | 'other' | 'chats';
 
 export interface Feature {
-    key: string; default: boolean; label: string; section: FeatureSection;
-    apply: () => void; restore?: () => void;
+    key: string;
+    default: boolean;
+    label: string;
+    section: FeatureSection;
+    apply: (batch?: ObserverBatch) => void;
+    enable: () => void;
+    disable: () => void;
+    lazy?: boolean;
+    selectors?: string[];
 }
+
 export type FeatureMap = Record<string, Feature>;
 
 export interface ButtonOptions {
     text: string; icon?: string; className?: string;
     onClick: () => void; disabled?: boolean; title?: string;
 }
+
 export interface ModalOptions {
     title: string; content: HTMLElement | string;
     onClose?: () => void; onOpen?: () => void;
     width?: string; minWidth?: string; maxWidth?: string;
     closeOnOverlayClick?: boolean; closeOnEscape?: boolean;
 }
+
 export interface ElementOptions {
     className?: string; id?: string; text?: string; html?: string;
     attrs?: Record<string, string>; styles?: Partial<CSSStyleDeclaration>;
     events?: Record<string, EventListener>; dataset?: Record<string, string>;
 }
+
 export interface WaitOptions { timeout?: number; interval?: number; throwOnTimeout?: boolean; }
 
-export type ObserverCallback = () => void;
-export interface ObserverOptions {
-    childList?: boolean; subtree?: boolean; characterData?: boolean;
-    attributes?: boolean; attributeFilter?: string[];
-}
-
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
 export type Nullable<T> = T | null;
 export type Optional<T> = T | undefined;
 export type Maybe<T> = T | null | undefined;
@@ -159,7 +167,5 @@ const LOCALE_KEY_SET: ReadonlySet<string> = new Set(LOCALE_KEYS);
 
 export const isStorageKey = (k: string): k is StorageKey => STORAGE_KEY_SET.has(k);
 export const isLocaleKey = (k: string): k is LocaleKey => LOCALE_KEY_SET.has(k);
-
-declare global { const __BUILD_SHA__: string; }
 
 export default { isLocaleKey, isStorageKey };

@@ -1,6 +1,6 @@
 {
   "name": "kmax-mod",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "Mod for max.ru with extra features",
   "private": true,
   "scripts": {
@@ -16,7 +16,7 @@
   },
   "keywords": ["maxru", "mod", "tampermonkey"],
   "author": "kMax Team",
-  "license": "MIT",
+  "license": "kMax License",
   "devDependencies": {
     "@types/node": "^20.0.0",
     "esbuild": "^0.24.0",
